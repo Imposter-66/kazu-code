@@ -1,0 +1,22 @@
+{
+  "name": "kazu-code",
+  "private": true,
+  "version": "0.1.0",
+  "description": "kazu code — コードを直接書き換えるコーディングAI（Phase 0）",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c yellow,cyan \"npm run dev -w server\" \"npm run dev -w web\"",
+    "dev:mock": "concurrently -k -n server,web -c yellow,cyan \"npm run dev:mock -w server\" \"npm run dev -w web\"",
+    "build": "npm run build -w server && npm run build -w web",
+    "start": "concurrently -k -n server,web -c yellow,cyan \"npm run start -w server\" \"npm run start -w web\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

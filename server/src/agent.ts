@@ -1,0 +1,128 @@
+// エージェントループ: モデル → ツール呼び出し → 結果をモデルへ、を繰り返す。
+
+import { clip, execTool, TOOL_DEFS } from "./tools.js";
+import { chatStream, type OllamaMessage } from "./ollama.js";
+import { estimateEditMs, sleep, type Emit } from "./events.js";
+
+const MAX_STEPS = Number(process.env.KAZU_MAX_STEPS ?? 12);
+const MAX_SAME_FAILURES = 3;
+
+const SYSTEM_PROMPT = `あなたは「kazu」。コードを直接書き換えるコーディングAIです。
+- 返事は日本語で、短く、やさしい口調で書く。
+- ワークスペースのファイルだけを触る。ファイルは必ず read_file で読んでから write_file で書き換える。
+- write_file にはファイルの全文を渡す（一部だけ渡さない）。
+- 書き換えたら、できれば run_command で動かして結果を確かめる。
+- 1回の依頼では、できるだけ少ない手数（5ステップ以内）で終える。
+- 終わったら何を変えたかを1〜2文で報告する。ツールが要らない質問にはツールを使わず答える。`;
+
+export async function runAgent(opts: { prompt: string; emit: Emit; signal: AbortSignal }): Promise<void> {
+  const { prompt, emit, signal } = opts;
+  const messages: OllamaMessage[] = [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "user", content: prompt },
+  ];
+  const failures = new Map<string, number>();
+  let steps = 0;
+
+  while (steps < MAX_STEPS) {
+    if (signal.aborted) return;
+    steps++;
+    emit({ type: "status", text: "考えています…" });
+
+    let said = false;
+    let result;
+    try {
+      result = await chatStream({
+        messages,
+        tools: TOOL_DEFS,
+        signal,
+        onDelta: (t) => {
+          said = true;
+          emit({ type: "say", delta: t });
+        },
+      });
+    } catch (e) {
+      if (signal.aborted) return;
+      if (said) emit({ type: "say_end" });
+      emit({ type: "error", message: e instanceof Error ? e.message : String(e) });
+      emit({ type: "done", steps });
+      return;
+    }
+    if (said) emit({ type: "say_end" });
+
+    messages.push({ role: "assistant", content: result.content, tool_calls: result.toolCalls });
+
+    if (result.toolCalls.length === 0) {
+      emit({ type: "done", steps });
+      return;
+    }
+
+    for (const call of result.toolCalls) {
+      if (signal.aborted) return;
+      const name = call.function.name;
+      let args: Record<string, unknown> = {};
+      const raw = call.function.arguments;
+      if (typeof raw === "string") {
+        try {
+          args = JSON.parse(raw);
+        } catch {
+          args = {};
+        }
+      } else if (raw) args = raw;
+
+      const id = `t${steps}-${name}-${Math.random().toString(36).slice(2, 7)}`;
+      emit({ type: "tool_start", id, name, args: shrinkArgs(args) });
+      emit({ type: "status", text: statusFor(name) });
+      const res = await execTool(name, args);
+      emit({ type: "tool_end", id, ok: res.ok, summary: res.summary });
+      if (res.edit) {
+        emit({ type: "edit", ...res.edit });
+        // 画面の書き込みアニメに歩調を合わせる（上限 30 秒）
+        if (process.env.KAZU_PACE !== "0") await sleep(Math.min(estimateEditMs(res.edit.before, res.edit.after), 30_000), signal);
+      }
+      if (res.run) emit({ type: "run", ...res.run });
+
+      messages.push({ role: "tool", tool_name: name, content: clip(res.output, 3000) });
+
+      if (!res.ok) {
+        const key = `${name}:${JSON.stringify(args)}`;
+        const n = (failures.get(key) ?? 0) + 1;
+        failures.set(key, n);
+        if (n >= MAX_SAME_FAILURES) {
+          emit({ type: "say", delta: `同じ操作（${name}）が ${n} 回続けて失敗したので、ここで止めます。依頼を小さく分けてもう一度お願いします。` });
+          emit({ type: "say_end" });
+          emit({ type: "done", steps });
+          return;
+        }
+      }
+    }
+  }
+
+  emit({
+    type: "say",
+    delta: `${MAX_STEPS} ステップで終わらなかったので、ここまでで止めます。続きは「1ファイルずつ」の小さな依頼でお願いします。`,
+  });
+  emit({ type: "say_end" });
+  emit({ type: "done", steps });
+}
+
+function shrinkArgs(args: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(args)) out[k] = typeof v === "string" && v.length > 80 ? `${v.slice(0, 80)}…` : v;
+  return out;
+}
+
+function statusFor(name: string): string {
+  switch (name) {
+    case "write_file":
+      return "書いています…";
+    case "run_command":
+      return "動かしています…";
+    case "read_file":
+    case "list_dir":
+    case "search_code":
+      return "調べています…";
+    default:
+      return "作業しています…";
+  }
+}

@@ -1,0 +1,45 @@
+// サーバーの SSE イベントと、画面で使う型
+
+export type KazuEvent =
+  | { type: "status"; text: string }
+  | { type: "say"; delta: string }
+  | { type: "say_end" }
+  | { type: "tool_start"; id: string; name: string; args: Record<string, unknown> }
+  | { type: "tool_end"; id: string; ok: boolean; summary: string }
+  | { type: "edit"; file: string; before: string; after: string }
+  | { type: "run"; cmd: string; ok: boolean; output: string }
+  | { type: "browser"; url: string }
+  | { type: "error"; message: string }
+  | { type: "done"; steps: number };
+
+export type Health = { ok: boolean; mode: "mock" | "ollama"; model: string; workspace: string; models: string[] };
+
+export type ChatItem =
+  | { id: string; type: "user"; text: string }
+  | { id: string; type: "kazu"; text: string; streaming: boolean }
+  | { id: string; type: "system"; text: string; tone?: "normal" | "error" | "ok" }
+  | { id: string; type: "file"; path: string };
+
+export type EditJob = { id: string; file: string; before: string; after: string };
+export type TermJob = { id: string; cmd: string; ok: boolean; output: string };
+
+export type WinKind = "editor" | "terminal" | "browser";
+export type WinState = {
+  id: string;
+  kind: WinKind;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  z: number;
+  /** kazu が自動で開いたウィンドウ（自動で閉じてよい）。手動で開いたものは false */
+  auto: boolean;
+  /** 付属情報（エディタならファイルパス） */
+  file?: string;
+  /** ブラウザを開き直すたびに増やす（iframe の再読み込み用） */
+  nonce?: number;
+};
+
+export type HandState = "hidden" | "think" | "walk" | "erase" | "write" | "done";
+export type HandTool = "pencil" | "eraser";

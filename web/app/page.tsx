@@ -1,0 +1,137 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { BrowserPane } from "@/components/BrowserPane";
+import { ChatPane } from "@/components/ChatPane";
+import { KazuFace } from "@/components/Character";
+import { Desktop, useDesktop } from "@/components/Desktop";
+import { EditorPane } from "@/components/EditorPane";
+import { TerminalPane } from "@/components/TerminalPane";
+import { setToken, useKazu } from "@/lib/kazu";
+import { applyPref, readPref, useResolvedTheme, type ThemePref } from "@/lib/theme";
+import type { WinState } from "@/lib/types";
+
+const THEMES: { id: ThemePref; label: string }[] = [
+  { id: "system", label: "システム" },
+  { id: "light", label: "ライト" },
+  { id: "dark", label: "ダーク" },
+];
+
+export default function Page() {
+  const desk = useDesktop();
+  const kazu = useKazu(desk);
+  const theme = useResolvedTheme();
+  const [pref, setPref] = useState<ThemePref>("system");
+
+  useEffect(() => setPref(readPref()), []);
+
+  // 「システム」のときは OS の設定変更に追従する
+  useEffect(() => {
+    if (pref !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const on = () => applyPref("system");
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [pref]);
+
+  const choose = (p: ThemePref) => {
+    setPref(p);
+    applyPref(p);
+  };
+
+  const askToken = () => {
+    const t = window.prompt("サーバーのトークン（KAZU_TOKEN）を入力してください");
+    if (t) {
+      setToken(t.trim());
+      window.location.reload();
+    }
+  };
+
+  const renderBody = useCallback(
+    (win: WinState) => {
+      const others = desk.wins.length - 1;
+      switch (win.kind) {
+        case "editor": {
+          const path = win.file ?? "";
+          const jobs = kazu.editJobs.filter((j) => j.file === path);
+          return (
+            <EditorPane
+              path={path}
+              initial={jobs[0]?.before ?? kazu.files[path] ?? ""}
+              jobs={jobs}
+              others={others}
+              busy={kazu.busy}
+              theme={theme}
+              onJobDone={kazu.finishEdit}
+              onChange={(c) => kazu.updateFile(path, c)}
+            />
+          );
+        }
+        case "terminal":
+          return <TerminalPane jobs={kazu.termJobs} busy={kazu.busy} onJobDone={kazu.finishTerm} />;
+        case "browser":
+          return <BrowserPane nonce={win.nonce ?? 1} />;
+      }
+    },
+    [desk.wins.length, kazu.editJobs, kazu.files, kazu.busy, kazu.termJobs, kazu.finishEdit, kazu.finishTerm, kazu.updateFile, theme],
+  );
+
+  const pill =
+    kazu.conn === "ok"
+      ? { cls: "pill-ok", text: kazu.health?.mode === "mock" ? "モック" : (kazu.health?.model ?? "接続中") }
+      : kazu.conn === "auth"
+        ? { cls: "pill-warn", text: "トークンが必要" }
+        : kazu.conn === "offline"
+          ? { cls: "pill-ng", text: "サーバーに繋がりません" }
+          : { cls: "pill-wait", text: "確認中…" };
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <KazuFace size={22} />
+          <span className="brand-name">kazu code</span>
+        </div>
+        <div className="topbar-right">
+          {kazu.conn === "auth" ? (
+            <button type="button" className={`pill ${pill.cls}`} onClick={askToken}>
+              <span className="pill-dot" />
+              {pill.text}
+            </button>
+          ) : (
+            <span className={`pill ${pill.cls}`} title={kazu.health?.workspace}>
+              <span className="pill-dot" />
+              {pill.text}
+            </span>
+          )}
+          <div className="seg" role="group" aria-label="テーマ">
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={pref === t.id ? "on" : ""}
+                aria-pressed={pref === t.id}
+                onClick={() => choose(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <main className="stage">
+        <ChatPane
+          items={kazu.items}
+          files={kazu.files}
+          status={kazu.status}
+          busy={kazu.busy}
+          queued={kazu.queue.length}
+          onSend={kazu.send}
+          onOpenFile={kazu.openFile}
+        />
+        <Desktop desk={desk} busy={kazu.busy} renderBody={renderBody} />
+      </main>
+    </div>
+  );
+}
