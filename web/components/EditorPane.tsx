@@ -24,7 +24,7 @@ type EditorInstance = Parameters<OnMount>[0];
 type MonacoApi = Parameters<OnMount>[1];
 
 const LINE_HEIGHT = 26;
-const HAND_H = 38;
+const HAND_H = 25;
 
 const LANG: Record<string, string> = {
   js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",

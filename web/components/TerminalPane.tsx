@@ -75,7 +75,7 @@ export function TerminalPane({
     const el = bodyRef.current;
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { x: r.right - 66, y: r.bottom - 50 };
+    return { x: r.right - 46, y: r.bottom - 36 };
   }, []);
   useEffect(() => {
     if (!head || hand === "hidden") hands.release("term");

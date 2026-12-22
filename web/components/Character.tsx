@@ -36,8 +36,8 @@ function Tool({ tool, active }: { tool: HandTool; active: boolean }) {
     <svg
       className={`hand-tool tool-${tool} ${active ? "on" : "off"}`}
       viewBox="0 0 9 8"
-      width="27"
-      height="24"
+      width="18"
+      height="16"
       shapeRendering="crispEdges"
       aria-hidden
     >

@@ -25,7 +25,7 @@ export function BrowserPane({ nonce }: { nonce: number }) {
     const el = viewRef.current;
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { x: r.left + r.width * 0.5 - 23, y: r.top + r.height * 0.42 };
+    return { x: r.left + r.width * 0.5 - 15, y: r.top + r.height * 0.42 };
   }, []);
   useEffect(() => {
     if (hand === "hidden") hands.release("browser");

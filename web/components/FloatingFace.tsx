@@ -8,7 +8,7 @@ import type { WinState } from "@/lib/types";
 export type WatcherMode = "hidden" | "think" | "watch" | "talk" | "done";
 
 const SIZE = 58;
-const HAND_W = 46;
+const HAND_W = 30;
 /** 顔が動き回る頻度（大きいほど、あまり動かない） */
 const MOVE_EVERY = { think: 11000, watch: 8000 } as const;
 const STAY_CHANCE = 0.4; // 移動の時間が来ても、その場に留まる確率
