@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { KazuHand } from "./Character";
-import type { HandState, TermJob } from "@/lib/types";
+import type { TermJob } from "@/lib/types";
 
 type Line = { key: string; kind: "cmd" | "out" | "err"; text: string };
 
@@ -13,17 +12,14 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function TerminalPane({
   jobs,
-  busy,
   onJobDone,
 }: {
   jobs: TermJob[];
-  busy: boolean;
   onJobDone: (id: string) => void;
 }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [typing, setTyping] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
-  const [hand, setHand] = useState<HandState>("hidden");
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const doneIds = useRef(new Set<string>());
   const onDoneRef = useRef(onJobDone);
@@ -38,14 +34,12 @@ export function TerminalPane({
     (async () => {
       setRunning(false);
       setTyping("");
-      setHand("write"); // キーを叩く
       for (let i = 1; i <= head.cmd.length; i++) {
         if (cancelled) return;
         setTyping(head.cmd.slice(0, i));
         await sleep(TYPE_MS);
       }
       if (cancelled) return;
-      setHand("think");
       setRunning(true); // 実行中はプロンプトを出さない
       await sleep(RUNNING_MS);
       if (cancelled) return;
@@ -57,7 +51,6 @@ export function TerminalPane({
       });
       setTyping(null);
       setRunning(false);
-      setHand("done");
       doneIds.current.add(head.id);
       onDoneRef.current(head.id); // 出力が出た → 1.6 秒後に閉じる（親が管理）
     })();
@@ -65,10 +58,6 @@ export function TerminalPane({
       cancelled = true;
     };
   }, [head?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!head) setHand(busy ? "think" : "hidden");
-  }, [head, busy]);
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight });
@@ -98,9 +87,6 @@ export function TerminalPane({
           <span className="term-caret" />
         </div>
       )}
-      <div className="term-hand">
-        <KazuHand state={hand} tool="pencil" bubble={hand === "think"} />
-      </div>
     </div>
   );
 }

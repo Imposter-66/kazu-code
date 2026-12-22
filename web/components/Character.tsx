@@ -30,10 +30,17 @@ const ERASER: [number, number][] = [
   [0, 2], [0, 3], [0, 4], [0, 5], [7, 2], [7, 3], [7, 4], [7, 5], [3, 2], [3, 3], [3, 4], [3, 5],
 ];
 
-function Tool({ tool }: { tool: HandTool }) {
+function Tool({ tool, active }: { tool: HandTool; active: boolean }) {
   const cells = tool === "pencil" ? PENCIL : ERASER;
   return (
-    <svg className={`hand-tool tool-${tool}`} viewBox="0 0 9 8" width="27" height="24" shapeRendering="crispEdges" aria-hidden>
+    <svg
+      className={`hand-tool tool-${tool} ${active ? "is-active" : "is-idle"}`}
+      viewBox="0 0 9 8"
+      width="27"
+      height="24"
+      shapeRendering="crispEdges"
+      aria-hidden
+    >
       {cells.map(([x, y]) => (
         <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="currentColor" />
       ))}
@@ -43,24 +50,29 @@ function Tool({ tool }: { tool: HandTool }) {
 
 /**
  * 浮いている手。kazu_hand.png をマスクにして currentColor（--kazu-ink）で塗る。
- * 状態: hidden / think / walk / erase / write / done。道具: pencil / eraser。左右はミラー。
+ * 状態: hidden / think / walk / erase / write / done。左右はミラー。
+ * 1 本の手で鉛筆と消しゴムの両方を持てる（active の道具だけ濃く見せる）。
  */
 export function KazuHand({
   state,
-  tool,
+  tools = ["pencil"],
+  active,
   mirror = false,
-  bubble = false,
 }: {
   state: HandState;
-  tool: HandTool;
+  tools?: HandTool[];
+  /** いま使っている道具。省略すると tools の先頭 */
+  active?: HandTool;
   mirror?: boolean;
-  bubble?: boolean;
 }) {
+  const held = tools.length > 0 ? tools : (["pencil"] as HandTool[]);
+  const using = active ?? held[0];
   return (
-    <div className={`hand ${mirror ? "mirror" : ""}`} data-state={state} data-tool={tool} aria-hidden>
-      {bubble && state === "think" && <span className="hand-bubble">…</span>}
+    <div className={`hand ${mirror ? "mirror" : ""}`} data-state={state} data-tool={using} aria-hidden>
       <span className="hand-art" />
-      <Tool tool={tool} />
+      {held.map((t) => (
+        <Tool key={t} tool={t} active={t === using} />
+      ))}
     </div>
   );
 }

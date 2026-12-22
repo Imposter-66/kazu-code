@@ -1,48 +1,94 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { KazuFace } from "./Character";
-import type { WinState } from "@/lib/types";
+import { KazuFace, KazuHand } from "./Character";
+import type { HandState, HandTool, WinState } from "@/lib/types";
 
 export type WatcherMode = "hidden" | "think" | "watch" | "talk" | "done";
 
 const SIZE = 58;
+/** 一度に動く距離の上限。遠くへ跳ばず、その場の近くをうろうろする */
+const DRIFT_X = 54;
+const DRIFT_Y = 34;
+const TOOLS: HandTool[] = ["pencil", "eraser"];
 type Spot = { x: number; y: number };
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-/** 次に居る場所を選ぶ。ウィンドウがあれば、その縁から覗き込む（監視役）。無ければチャット上を歩く */
-function pickSpot(wins: WinState[], prev: Spot | null): Spot {
+function bounds() {
   const stage = document.querySelector(".stage")?.getBoundingClientRect();
   const dock = document.querySelector(".dock")?.getBoundingClientRect();
-  const vw = window.innerWidth;
-  const minX = 8;
-  const maxX = vw - SIZE - 8;
-  const minY = (stage?.top ?? 50) + 4;
-  const maxY = (dock?.top ?? window.innerHeight) - SIZE - 6;
-  const sx = stage?.left ?? 0;
-  const sy = stage?.top ?? 0;
+  return {
+    minX: 8,
+    maxX: window.innerWidth - SIZE - 8,
+    minY: (stage?.top ?? 50) + 4,
+    maxY: (dock?.top ?? window.innerHeight) - SIZE - 6,
+    sx: stage?.left ?? 0,
+    sy: stage?.top ?? 0,
+  };
+}
 
+type Bounds = ReturnType<typeof bounds>;
+
+/** ウィンドウの縁をひとつ選ぶ（監視役として覗き込む位置）。無ければチャット上 */
+function edgeSpot(wins: WinState[], b: Bounds): Spot {
   const cands: Spot[] = [];
   for (const w of wins) {
-    const l = sx + w.x;
-    const t = sy + w.y;
+    const l = b.sx + w.x;
+    const t = b.sy + w.y;
     cands.push({ x: l + w.w * rand(0.12, 0.6), y: t - SIZE * 0.62 }); // 上の縁（✕を避けて左寄り）
     cands.push({ x: l + w.w * rand(0.1, 0.9) - SIZE / 2, y: t + w.h - SIZE * 0.4 }); // 下の縁
     cands.push({ x: l - SIZE * 0.55, y: t + w.h * rand(0.2, 0.8) }); // 左の縁
     cands.push({ x: l + w.w - SIZE * 0.45, y: t + w.h * rand(0.3, 0.8) }); // 右の縁
   }
-  if (cands.length === 0 || Math.random() < 0.15) {
-    cands.push({ x: rand(minX, maxX), y: rand(minY, maxY) });
-    cands.push({ x: rand(minX, maxX), y: rand(minY, maxY) });
+  if (cands.length === 0) cands.push({ x: rand(b.minX, b.maxX), y: rand(b.minY, b.maxY) });
+  return cands[Math.floor(Math.random() * cands.length)];
+}
+
+/** 次に居る場所。ふだんは今の場所から少しだけずらす（顔が動きすぎないように） */
+function pickSpot(wins: WinState[], prev: Spot | null): Spot {
+  const b = bounds();
+  const next =
+    prev && Math.random() < 0.8
+      ? { x: prev.x + rand(-DRIFT_X, DRIFT_X), y: prev.y + rand(-DRIFT_Y, DRIFT_Y) }
+      : edgeSpot(wins, b);
+  return { x: clamp(next.x, b.minX, b.maxX), y: clamp(next.y, b.minY, b.maxY) };
+}
+
+type HandPlan = { state: HandState; tool: HandTool };
+
+/**
+ * 手は顔についてくる。2 本の手は別々に働く（左手が消して、右手が書く）。
+ * 話している間は顔が吹き出しのアイコンに収まるので、手は隠す。
+ */
+function planHands(mode: WatcherMode): { visible: boolean; left: HandPlan; right: HandPlan } {
+  switch (mode) {
+    case "watch":
+      return {
+        visible: true,
+        left: { state: "erase", tool: "eraser" },
+        right: { state: "write", tool: "pencil" },
+      };
+    case "think":
+      return {
+        visible: true,
+        left: { state: "think", tool: "pencil" },
+        right: { state: "think", tool: "eraser" },
+      };
+    case "done":
+      return {
+        visible: true,
+        left: { state: "done", tool: "pencil" },
+        right: { state: "done", tool: "eraser" },
+      };
+    default:
+      return {
+        visible: false,
+        left: { state: "hidden", tool: "pencil" },
+        right: { state: "hidden", tool: "eraser" },
+      };
   }
-  const clamped = cands.map((c) => ({
-    x: Math.min(maxX, Math.max(minX, c.x)),
-    y: Math.min(maxY, Math.max(minY, c.y)),
-  }));
-  const far = prev ? clamped.filter((c) => Math.hypot(c.x - prev.x, c.y - prev.y) > 90) : clamped;
-  const pool = far.length ? far : clamped;
-  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 /**
@@ -57,6 +103,7 @@ export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState
   const winsRef = useRef(wins);
   winsRef.current = wins;
   const visible = mode !== "hidden";
+  const hands = planHands(mode);
 
   useEffect(() => {
     if (!visible) return;
@@ -67,7 +114,6 @@ export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState
         if (!av) return;
         const r = av.getBoundingClientRect();
         const next = { x: r.left + r.width / 2 - SIZE / 2, y: r.top + r.height / 2 - SIZE / 2 };
-        prev.current = null;
         setDir(0);
         setSpot(next);
       };
@@ -77,19 +123,14 @@ export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState
     }
     const move = () => {
       const next = pickSpot(winsRef.current, prev.current);
-      setDir(prev.current ? Math.max(-18, Math.min(18, (next.x - prev.current.x) / 14)) : 0);
+      setDir(prev.current ? clamp((next.x - prev.current.x) / 30, -6, 6) : 0);
       prev.current = next;
       setSpot(next);
     };
     move();
-    const t = setInterval(move, mode === "think" ? 3600 : 2300);
+    const t = setInterval(move, mode === "think" ? 6500 : 5000);
     return () => clearInterval(t);
   }, [visible, mode]);
-
-  // 消えるたびに、次は新しい場所から出てくる
-  useEffect(() => {
-    if (!visible) prev.current = null;
-  }, [visible]);
 
   return (
     <div
@@ -103,6 +144,16 @@ export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState
         {mode === "think" && <span className="watcher-bubble">考え中<i>…</i></span>}
         {mode === "done" && <span className="watcher-bubble watcher-ok">できた！</span>}
       </div>
+      {hands.visible && (
+        <div className="watcher-hands">
+          <span className="watcher-hand watcher-hand-l">
+            <KazuHand state={hands.left.state} tools={TOOLS} active={hands.left.tool} mirror />
+          </span>
+          <span className="watcher-hand watcher-hand-r">
+            <KazuHand state={hands.right.state} tools={TOOLS} active={hands.right.tool} />
+          </span>
+        </div>
+      )}
     </div>
   );
 }

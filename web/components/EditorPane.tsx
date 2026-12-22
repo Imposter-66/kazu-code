@@ -3,9 +3,8 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BeforeMount, OnMount } from "@monaco-editor/react";
-import { KazuHand } from "./Character";
 import { DONE_MS, ERASE_MS, ERASE_STEP, WALK_MS, makeEditPlan } from "@/lib/diff";
-import type { EditJob, HandState, HandTool } from "@/lib/types";
+import type { EditJob } from "@/lib/types";
 import type { Resolved } from "@/lib/theme";
 
 const Editor = dynamic(
@@ -24,9 +23,6 @@ type EditorInstance = Parameters<OnMount>[0];
 type MonacoApi = Parameters<OnMount>[1];
 
 const LINE_HEIGHT = 26;
-const HAND_W = 46;
-const HAND_H = 38;
-const HAND_GAP = 62; // 2本目の手との間隔
 
 const LANG: Record<string, string> = {
   js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",
@@ -36,8 +32,6 @@ const LANG: Record<string, string> = {
 const langOf = (p: string) => LANG[p.split(".").pop()?.toLowerCase() ?? ""] ?? "plaintext";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-type Phase = HandState;
 
 function defineThemes(monaco: MonacoApi) {
   const common = { inherit: true } as const;
@@ -87,8 +81,6 @@ export function EditorPane({
   path,
   initial,
   jobs,
-  others,
-  busy,
   theme,
   onJobDone,
   onChange,
@@ -96,27 +88,20 @@ export function EditorPane({
   path: string;
   initial: string;
   jobs: EditJob[];
-  /** 自分以外に開いているウィンドウの数 */
-  others: number;
-  busy: boolean;
   theme: Resolved;
   onJobDone: (id: string) => void;
   onChange: (content: string) => void;
 }) {
   const [ready, setReady] = useState(false);
-  const [phase, setPhase] = useState<Phase>("hidden");
   const editorRef = useRef<EditorInstance | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
   const animating = useRef(false);
-  const handA = useRef<HTMLDivElement | null>(null);
-  const handB = useRef<HTMLDivElement | null>(null);
   const doneIds = useRef(new Set<string>());
   const onJobDoneRef = useRef(onJobDone);
   onJobDoneRef.current = onJobDone;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const twoHands = others === 0;
   const working = jobs.length > 0;
 
   const beforeMount: BeforeMount = useCallback((monaco) => defineThemes(monaco), []);
@@ -132,27 +117,13 @@ export function EditorPane({
     monacoRef.current?.editor.setTheme(theme === "light" ? "kazu-light" : "kazu-dark");
   }, [theme, ready]);
 
-  /** 手を行へ移す（行が画面外ならスクロールして見せる）。React の再描画を避けて直接動かす */
-  const placeHands = useCallback((line: number, column = 1) => {
+  /** 編集する行が画面外ならスクロールして見せる */
+  const reveal = useCallback((line: number) => {
     const ed = editorRef.current;
     const monaco = monacoRef.current;
     if (!ed || !monaco) return;
     try {
       ed.revealLineInCenterIfOutsideViewport(line, monaco.editor.ScrollType.Immediate);
-      const pos = ed.getScrolledVisiblePosition({ lineNumber: line, column });
-      if (!pos) return;
-      const top = pos.top - HAND_H + 6;
-      const left = pos.left - 4;
-      if (handA.current) {
-        handA.current.style.top = `${top}px`;
-        handA.current.style.left = `${left + 8}px`;
-        handA.current.style.opacity = "1";
-      }
-      if (handB.current) {
-        handB.current.style.top = `${top + 4}px`;
-        handB.current.style.left = `${Math.max(2, left - HAND_GAP)}px`;
-        handB.current.style.opacity = "1";
-      }
     } catch {
       /* エディタが破棄された後 */
     }
@@ -175,15 +146,13 @@ export function EditorPane({
           return !cancelled();
         }
 
-        // 1. 対象行の 1 つ上へ歩く
-        setPhase("walk");
-        placeHands(Math.max(1, plan.startLine - 1));
+        // 1. 対象行の 1 つ上へ
+        reveal(Math.max(1, plan.startLine - 1));
         await sleep(WALK_MS);
         if (cancelled()) return false;
 
-        // 2. 消す（5 文字ずつ、消しゴム）
+        // 2. 消す（5 文字ずつ）
         if (plan.eraseTo > plan.eraseFrom) {
-          setPhase("erase");
           let end = plan.eraseTo;
           while (end > plan.eraseFrom) {
             if (cancelled() || model.isDisposed()) return false;
@@ -192,25 +161,23 @@ export function EditorPane({
             const b = model.getPositionAt(end);
             model.applyEdits([{ range: new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column), text: "" }]);
             end = from;
-            placeHands(a.lineNumber, a.column);
+            reveal(a.lineNumber);
             await sleep(ERASE_MS);
           }
         }
 
-        // 3. 書く（1 文字ずつ、鉛筆）
-        setPhase("write");
+        // 3. 書く（1 文字ずつ）
         for (let i = 0; i < plan.insert.length; i++) {
           if (cancelled() || model.isDisposed()) return false;
           const p = model.getPositionAt(plan.eraseFrom + i);
           model.applyEdits([{ range: new monaco.Range(p.lineNumber, p.column, p.lineNumber, p.column), text: plan.insert[i] }]);
           const q = model.getPositionAt(plan.eraseFrom + i + 1);
-          placeHands(q.lineNumber, q.column);
+          reveal(q.lineNumber);
           await sleep(plan.charDelays[i] ?? 20);
         }
         if (model.getValue() !== job.after) model.setValue(job.after);
 
         // 4. 終わり
-        setPhase("done");
         await sleep(DONE_MS);
         return !cancelled();
       } catch {
@@ -225,7 +192,7 @@ export function EditorPane({
         }
       }
     },
-    [placeHands],
+    [reveal],
   );
 
   // 先頭の仕事を実行する。StrictMode で effect が 2 回走っても、打ち切られたら最初からやり直す
@@ -247,22 +214,6 @@ export function EditorPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, headId, runJob]);
 
-  // 仕事が無いときは、待機（…）か、非表示
-  useEffect(() => {
-    if (working) return;
-    setPhase(busy ? "think" : "hidden");
-    if (!busy) {
-      if (handA.current) handA.current.style.opacity = "0";
-      if (handB.current) handB.current.style.opacity = "0";
-    } else {
-      placeHands(1);
-    }
-  }, [working, busy, placeHands, ready]);
-
-  const stateA: HandState = phase === "erase" && twoHands ? "think" : phase;
-  const stateB: HandState = phase === "erase" ? "erase" : phase === "write" ? "think" : phase;
-  const toolA: HandTool = twoHands ? "pencil" : phase === "erase" ? "eraser" : "pencil";
-
   return (
     <div className="editor-wrap">
       <Editor
@@ -280,7 +231,7 @@ export function EditorPane({
           lineNumbers: "on",
           minimap: { enabled: false },
           lineHeight: LINE_HEIGHT,
-          padding: { top: 76, bottom: 16 }, // 手の置き場
+          padding: { top: 16, bottom: 16 },
           fontSize: 14,
           fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK JP", monospace',
           scrollBeyondLastLine: false,
@@ -292,16 +243,6 @@ export function EditorPane({
           tabSize: 2,
         }}
       />
-      <div className="hand-layer">
-        <div className="hand-pos" ref={handA} style={{ width: HAND_W, height: HAND_H }} data-phase={phase}>
-          <KazuHand state={stateA} tool={toolA} bubble={phase === "think"} />
-        </div>
-        {twoHands && (
-          <div className="hand-pos" ref={handB} style={{ width: HAND_W, height: HAND_H }} data-phase={phase}>
-            <KazuHand state={stateB} tool="eraser" mirror />
-          </div>
-        )}
-      </div>
     </div>
   );
 }

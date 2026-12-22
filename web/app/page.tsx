@@ -68,7 +68,6 @@ export default function Page() {
 
   const renderBody = useCallback(
     (win: WinState) => {
-      const others = desk.wins.length - 1;
       switch (win.kind) {
         case "editor": {
           const path = win.file ?? "";
@@ -78,8 +77,6 @@ export default function Page() {
               path={path}
               initial={jobs[0]?.before ?? kazu.files[path] ?? ""}
               jobs={jobs}
-              others={others}
-              busy={kazu.busy}
               theme={theme}
               onJobDone={kazu.finishEdit}
               onChange={(c) => kazu.updateFile(path, c)}
@@ -87,12 +84,12 @@ export default function Page() {
           );
         }
         case "terminal":
-          return <TerminalPane jobs={kazu.termJobs} busy={kazu.busy} onJobDone={kazu.finishTerm} />;
+          return <TerminalPane jobs={kazu.termJobs} onJobDone={kazu.finishTerm} />;
         case "browser":
           return <BrowserPane nonce={win.nonce ?? 1} />;
       }
     },
-    [desk.wins.length, kazu.editJobs, kazu.files, kazu.busy, kazu.termJobs, kazu.finishEdit, kazu.finishTerm, kazu.updateFile, theme],
+    [kazu.editJobs, kazu.files, kazu.termJobs, kazu.finishEdit, kazu.finishTerm, kazu.updateFile, theme],
   );
 
   const pill =
