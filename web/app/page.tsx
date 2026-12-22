@@ -41,7 +41,8 @@ export default function Page() {
   useEffect(() => {
     if (kazu.busy) setJustDone(false);
   }, [kazu.busy]);
-  const watcher: WatcherMode = kazu.busy ? (working ? "watch" : "think") : justDone ? "done" : "hidden";
+  const speaking = kazu.items.some((i) => i.type === "kazu" && i.streaming);
+  const watcher: WatcherMode = speaking ? "talk" : kazu.busy ? (working ? "watch" : "think") : justDone ? "done" : "hidden";
 
   // 「システム」のときは OS の設定変更に追従する
   useEffect(() => {
@@ -148,7 +149,7 @@ export default function Page() {
           onSend={kazu.send}
           onOpenFile={kazu.openFile}
         />
-        <Desktop desk={desk} busy={kazu.busy} renderBody={renderBody} />
+        <Desktop desk={desk} busy={kazu.busy} hidden={speaking} renderBody={renderBody} />
       </main>
       <FloatingFace mode={watcher} wins={desk.wins} />
     </div>

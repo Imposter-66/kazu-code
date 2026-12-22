@@ -71,7 +71,7 @@ export function ChatPane({
               case "kazu":
                 return (
                   <div key={it.id} className="row row-kazu">
-                    <KazuFace size={30} className="avatar" />
+                    <KazuFace size={30} className={`avatar ${it.streaming ? "docked" : ""}`} />
                     <div className="kazu-col">
                       <div className="kazu-name">kazu</div>
                       <div className={`bubble bubble-kazu ${it.streaming ? "streaming" : ""}`}>

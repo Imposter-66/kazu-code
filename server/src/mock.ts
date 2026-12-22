@@ -161,10 +161,10 @@ const INDEX_AFTER = `<!doctype html>
 type Ctx = { emit: Emit; signal: AbortSignal; n: number };
 
 async function say(c: Ctx, text: string) {
-  for (let i = 0; i < text.length; i += 2) {
+  for (let i = 0; i < text.length; i++) {
     if (c.signal.aborted) return;
-    c.emit({ type: "say", delta: text.slice(i, i + 2) });
-    await sleep(28, c.signal);
+    c.emit({ type: "say", delta: text[i] });
+    await sleep(45, c.signal); // 1 文字ずつ伸びる
   }
   c.emit({ type: "say_end" });
   await sleep(250, c.signal);

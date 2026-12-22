@@ -192,14 +192,17 @@ function Win({
 export function Desktop({
   desk,
   busy,
+  hidden = false,
   renderBody,
 }: {
   desk: DesktopApi;
   busy: boolean;
+  /** kazu がチャットで話している間は一時的に隠す（閉じない。状態もアニメも保つ） */
+  hidden?: boolean;
   renderBody: (win: WinState) => ReactNode;
 }) {
   return (
-    <div className="desktop" aria-live="polite">
+    <div className="desktop" aria-live="polite" data-hidden={hidden}>
       {desk.wins.map((w) => (
         <Win key={w.id} win={w} busy={busy} desk={desk}>
           {renderBody(w)}

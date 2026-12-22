@@ -298,3 +298,14 @@ button.pill:hover { border-color: var(--accent); }
   .watcher, .watcher-body { transition: opacity 300ms; }
   .watcher-img, .watcher-body { animation: none !important; }
 }
+
+/* 話している間: 顔が吹き出しの横のアイコンになる／アプリは一時的に隠す */
+.watcher[data-mode="talk"] { transition: transform 600ms cubic-bezier(0.45, 0, 0.2, 1), opacity 300ms; }
+.watcher[data-mode="talk"] .watcher-body {
+  background: transparent; border-color: transparent; box-shadow: none; transform: scale(0.69);
+}
+.watcher[data-mode="talk"] .watcher-img { animation: talk 0.5s ease-in-out infinite; }
+.avatar.docked { visibility: hidden; }
+.desktop { transition: opacity 250ms ease; }
+.desktop[data-hidden="true"] { opacity: 0; visibility: hidden; transition: opacity 250ms ease, visibility 0s 250ms; }
+@keyframes talk { 50% { transform: translateY(-1px) scale(1.04); } }

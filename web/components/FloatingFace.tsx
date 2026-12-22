@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { KazuFace } from "./Character";
 import type { WinState } from "@/lib/types";
 
-export type WatcherMode = "hidden" | "think" | "watch" | "done";
+export type WatcherMode = "hidden" | "think" | "watch" | "talk" | "done";
 
 const SIZE = 58;
 type Spot = { x: number; y: number };
@@ -47,7 +47,8 @@ function pickSpot(wins: WinState[], prev: Spot | null): Spot {
 
 /**
  * 作業中だけ現れる、kazu の顔。z-index: 100 で何より手前（ウィンドウ・入力欄・ヘッダーの上）。
- * 考え中は首をかしげ、書いている間は監視役のようにウィンドウの縁を動き回る。クリックは素通し。
+ * 考え中は首をかしげ、書いている間は監視役のようにウィンドウの縁を動き回る。
+ * チャットで話すときは、吹き出しの横のアイコン位置に収まる。クリックは素通し。
  */
 export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState[] }) {
   const [spot, setSpot] = useState<Spot>({ x: 0, y: -100 });
@@ -59,6 +60,21 @@ export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState
 
   useEffect(() => {
     if (!visible) return;
+    if (mode === "talk") {
+      // 話している間は、吹き出しの横のアイコン位置に居続ける（チャットのスクロールや伸びにも追従）
+      const dock = () => {
+        const av = document.querySelector(".bubble-kazu.streaming")?.closest(".row")?.querySelector(".avatar");
+        if (!av) return;
+        const r = av.getBoundingClientRect();
+        const next = { x: r.left + r.width / 2 - SIZE / 2, y: r.top + r.height / 2 - SIZE / 2 };
+        prev.current = null;
+        setDir(0);
+        setSpot(next);
+      };
+      dock();
+      const t = setInterval(dock, 100);
+      return () => clearInterval(t);
+    }
     const move = () => {
       const next = pickSpot(winsRef.current, prev.current);
       setDir(prev.current ? Math.max(-18, Math.min(18, (next.x - prev.current.x) / 14)) : 0);
