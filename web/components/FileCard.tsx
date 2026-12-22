@@ -43,10 +43,12 @@ export function FileCard({
   path,
   content,
   onOpen,
+  onPreview,
 }: {
   path: string;
   content: string;
   onOpen: (path: string) => void;
+  onPreview?: (path: string) => void;
 }) {
   const name = path.split("/").pop() ?? path;
   const ext = (name.includes(".") ? name.split(".").pop() : "txt")!.toLowerCase();
@@ -86,6 +88,9 @@ export function FileCard({
       </div>
       <div className="file-actions">
         <button type="button" onClick={() => onOpen(path)}>コード</button>
+        {onPreview && /\.html?$/i.test(path) && (
+          <button type="button" onClick={() => onPreview(path)}>プレビュー</button>
+        )}
         <button
           type="button"
           onClick={async () => flash((await copyText(content)) ? "ok" : "ng")}

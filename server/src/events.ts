@@ -47,5 +47,7 @@ export function estimateEditMs(before: string, after: string): number {
   const lineMs = clamp(14000 / Math.max(1, aMid.length), 220, 800);
   let write = 0;
   for (const line of aMid) write += (line.length + 1) * clamp(lineMs / Math.max(1, line.length), 10, 50);
-  return 420 + Math.ceil(eraseChars / 5) * 24 + write + 700;
+  // 画面側では、アプリを開くとき・ツールを持ち替えるとき（消す前と消した後）にメニューを選ぶ（1回およそ 1.3 秒）
+  const MENU = 1330;
+  return MENU + 420 + (eraseChars > 0 ? 2 * MENU : 0) + Math.ceil(eraseChars / 5) * 24 + write + 700;
 }

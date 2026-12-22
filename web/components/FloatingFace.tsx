@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { KazuFace, KazuHand } from "./Character";
+import { KazuFace, KazuHand, type Expr } from "./Character";
 import { hands } from "@/lib/hands";
 import type { WinState } from "@/lib/types";
 
@@ -56,7 +56,7 @@ function pickSpot(wins: WinState[], prev: Spot | null): Spot {
  * 手は、ふだんこの顔についてくる。ウィンドウが作業を始めると、その手だけがそちらへ向かう。
  * チャットで話すときは、吹き出しの横のアイコン位置に収まる。クリックは素通し。
  */
-export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState[] }) {
+export function FloatingFace({ mode, wins, expr = "normal" }: { mode: WatcherMode; wins: WinState[]; expr?: Expr }) {
   const [spot, setSpot] = useState<Spot>({ x: 0, y: -100 });
   const [dir, setDir] = useState(0);
   const [snap, setSnap] = useState(false); // 現れた直後は、飛んでこずにその場に出る
@@ -92,7 +92,7 @@ export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState
           cur.y = fr.top + SIZE * 0.42;
           cur.init = true;
         }
-        const k = claim ? 0.3 : 0.16;
+        const k = claim ? 0.12 : 0.07; // ゆっくり寄る
         cur.x += (target.x - cur.x) * k;
         cur.y += (target.y - cur.y) * k;
         el.style.transform = `translate(${cur.x}px, ${cur.y}px)`;
@@ -175,8 +175,7 @@ export function FloatingFace({ mode, wins }: { mode: WatcherMode; wins: WinState
       style={{ transform: `translate(${spot.x}px, ${spot.y}px)`, opacity: visible ? 1 : 0, width: SIZE, height: SIZE }}
     >
       <div className="watcher-body" style={{ ["--lean" as string]: `${dir}deg` }}>
-        <KazuFace size={SIZE - 14} className="watcher-img" />
-        {mode === "think" && <span className="watcher-bubble">考え中<i>…</i></span>}
+        <KazuFace size={SIZE - 14} className="watcher-img" expr={expr} />
         {mode === "done" && <span className="watcher-bubble watcher-ok">できた！</span>}
       </div>
     </div>

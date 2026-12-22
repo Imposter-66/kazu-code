@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopApi } from "@/components/Desktop";
+import type { Expr } from "@/components/Character";
+import { menu } from "./menu";
 import type { ChatItem, EditJob, Health, KazuEvent, TermJob } from "./types";
 
 const TOKEN_KEY = "kazu-token";
@@ -51,6 +53,13 @@ export function useKazu(desk: DesktopApi) {
   const [files, setFiles] = useState<Record<string, string>>({});
   const [editJobs, setEditJobs] = useState<EditJob[]>([]);
   const [termJobs, setTermJobs] = useState<TermJob[]>([]);
+  const [mood, setMood] = useState<Expr | null>(null); // 失敗・ブロックのときだけ、表情が変わる
+  const moodTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feel = useCallback((m: Expr) => {
+    setMood(m);
+    if (moodTimer.current) clearTimeout(moodTimer.current);
+    moodTimer.current = setTimeout(() => setMood(null), 2800);
+  }, []);
 
   const editJobsRef = useRef<EditJob[]>([]);
   editJobsRef.current = editJobs;
@@ -59,6 +68,7 @@ export function useKazu(desk: DesktopApi) {
   const filesRef = useRef(files);
   filesRef.current = files;
 
+  const chain = useRef<Promise<void>>(Promise.resolve()); // イベントは届いた順に、1つずつ処理する（メニューの間は待つ）
   const runNo = useRef(0); // 依頼ごとの番号（サーバーのツールIDは依頼ごとに重なりうる）
   const curKazu = useRef<string | null>(null);
   const toolMeta = useRef(new Map<string, { label: string; arg: string }>());
@@ -143,8 +153,10 @@ export function useKazu(desk: DesktopApi) {
   );
 
   // ---- SSE イベントの処理 ----
+  const hasWin = (id: string) => deskRef.current.winsRef.current.some((w) => w.id === id);
+
   const handle = useCallback(
-    (ev: KazuEvent) => {
+    async (ev: KazuEvent) => {
       const d = deskRef.current;
       switch (ev.type) {
         case "status":
@@ -176,6 +188,7 @@ export function useKazu(desk: DesktopApi) {
           break;
         }
         case "tool_end": {
+          if (!ev.ok) feel("troubled");
           const key = `${runNo.current}:${ev.id}`;
           const m = toolMeta.current.get(key);
           const text = `${m?.label ?? "ツール"}${m?.arg ?? ""} — ${ev.summary}`;
@@ -193,20 +206,25 @@ export function useKazu(desk: DesktopApi) {
           filesRef.current = { ...filesRef.current, [ev.file]: ev.after };
           inc();
           cancelClose(`ed:${ev.file}`);
+          // アプリはメニューから開く（すでに開いていれば、そのまま使う）
+          if (!hasWin(`ed:${ev.file}`)) await menu.pick("editor");
           d.open({ id: `ed:${ev.file}`, kind: "editor", title: ev.file, auto: true, file: ev.file });
           break;
         }
         case "run": {
+          if (!ev.ok && ev.output.includes("安全のため")) feel("surprised"); // 危険なコマンドを止めた
           const job: TermJob = { id: uid("r"), cmd: ev.cmd, ok: ev.ok, output: ev.output };
           const next = [...termJobsRef.current, job];
           termJobsRef.current = next;
           setTermJobs(next);
           inc();
           cancelClose("term");
+          if (!hasWin("term")) await menu.pick("terminal");
           d.open({ id: "term", kind: "terminal", title: "コマンドプロンプト", auto: true });
           break;
         }
         case "browser": {
+          if (!hasWin("browser")) await menu.pick("browser");
           d.open({ id: "browser", kind: "browser", title: "ブラウザ", auto: true });
           if (browserTimer.current) clearTimeout(browserTimer.current);
           else inc();
@@ -218,13 +236,14 @@ export function useKazu(desk: DesktopApi) {
           break;
         }
         case "error":
+          feel("troubled");
           setItems((a) => [...a, { id: uid("s"), type: "system", text: ev.message, tone: "error" }]);
           break;
         case "done":
           break;
       }
     },
-    [cancelClose],
+    [cancelClose, feel],
   );
 
   const start = useCallback(
@@ -257,7 +276,8 @@ export function useKazu(desk: DesktopApi) {
             for (const line of block.split("\n")) {
               if (!line.startsWith("data:")) continue; // ": ping"（ハートビート）は無視
               try {
-                handle(JSON.parse(line.slice(5).trim()) as KazuEvent);
+                const ev = JSON.parse(line.slice(5).trim()) as KazuEvent;
+                chain.current = chain.current.then(() => handle(ev)).catch(() => {});
               } catch {
                 /* 壊れた行は読み飛ばす */
               }
@@ -273,6 +293,7 @@ export function useKazu(desk: DesktopApi) {
           ]);
         }
       } finally {
+        await chain.current; // 待たせていたイベント（メニュー経由の起動など）を全部処理してから終える
         const id = curKazu.current;
         curKazu.current = null;
         if (id) setItems((a) => a.map((i) => (i.id === id && i.type === "kazu" ? { ...i, streaming: false } : i)));
@@ -318,6 +339,11 @@ export function useKazu(desk: DesktopApi) {
     [cancelClose],
   );
 
+  /** HTML のプレビューをブラウザの窓で開く（手動で開くので、自動では閉じない） */
+  const previewFile = useCallback((path: string) => {
+    deskRef.current.open({ id: `pv:${path}`, kind: "browser", title: `プレビュー: ${path}`, auto: false, file: path });
+  }, []);
+
   /** エディタでの編集 → カードの内容を更新し、400ms のデバウンスで sandbox へ保存 */
   const updateFile = useCallback((path: string, content: string) => {
     setFiles((f) => ({ ...f, [path]: content }));
@@ -357,12 +383,14 @@ export function useKazu(desk: DesktopApi) {
     busy,
     queue,
     health,
+    mood,
     conn,
     files,
     editJobs,
     termJobs,
     send,
     openFile,
+    previewFile,
     updateFile,
     finishEdit,
     finishTerm,

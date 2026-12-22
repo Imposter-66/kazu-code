@@ -133,11 +133,13 @@ function Win({
   win,
   busy,
   desk,
+  headExtra,
   children,
 }: {
   win: WinState;
   busy: boolean;
   desk: DesktopApi;
+  headExtra?: ReactNode;
   children: ReactNode;
 }) {
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
@@ -173,6 +175,7 @@ function Win({
       >
         <span className="win-icon">{ICON[win.kind]}</span>
         <span className="win-title">{win.title}</span>
+        {headExtra}
         <button
           type="button"
           className="win-close"
@@ -194,17 +197,19 @@ export function Desktop({
   busy,
   hidden = false,
   renderBody,
+  renderHeadExtra,
 }: {
   desk: DesktopApi;
   busy: boolean;
   /** kazu がチャットで話している間は一時的に隠す（閉じない。状態もアニメも保つ） */
   hidden?: boolean;
   renderBody: (win: WinState) => ReactNode;
+  renderHeadExtra?: (win: WinState) => ReactNode;
 }) {
   return (
     <div className="desktop" aria-live="polite" data-hidden={hidden}>
       {desk.wins.map((w) => (
-        <Win key={w.id} win={w} busy={busy} desk={desk}>
+        <Win key={w.id} win={w} busy={busy} desk={desk} headExtra={renderHeadExtra?.(w)}>
           {renderBody(w)}
         </Win>
       ))}

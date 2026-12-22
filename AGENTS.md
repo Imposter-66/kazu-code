@@ -11,3 +11,11 @@
 - sandbox の初期ファイルはモックの台本が依存する。テストで書き換わったら元に戻す。
 - 手は2本で、ふだんは顔についてくる（FloatingFace の手レイヤー）。作業するウィンドウは `lib/hands.ts` で手を1本借り、終わったら返す。位置は `getPos` を毎フレーム呼んで追従するので、ウィンドウをドラッグしても手がついてくる。1本の手が鉛筆と消しゴムの両方を持つ。
 - 顔の動きは控えめに（MOVE_EVERY と STAY_CHANCE で調整）。現れた直後は snap で飛ばさず、その場に出す。
+
+## メニュー・表情・プレビュー
+- `web/lib/menu.ts` + `KazuMenu.tsx`: kazu がツール切替/アプリ起動をメニューから選ぶ演出。`menu.pick(id)` は直列化され、1回約1.33秒。サーバー側 `estimateEditMs` も `MENU=1330` を加算しているので、変更時は両方そろえる。
+- 手は今持っているツールだけ描く(`Tool` は `key={tool}`)。
+- 表情は `KazuFace expr`: normal/think/happy/surprised/troubled/focus/sleepy。`think` は輪郭画像+回転スピナー。
+- 表情画像は `python3 web/scripts/make-faces.py <kazu_head.png> <kazu_thinking.png>` で `web/public/faces/` に再生成。
+- HTMLプレビューは `BrowserPane html=` の `srcDoc`(単一ファイル向け。相対パスのアセットは読めない)。
+- モックの新トリガー: 「失敗して」「通信して」。破壊的コマンドの文字列は入れない。

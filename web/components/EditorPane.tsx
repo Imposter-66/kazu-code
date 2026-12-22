@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BeforeMount, OnMount } from "@monaco-editor/react";
 import { hands } from "@/lib/hands";
+import { menu } from "@/lib/menu";
 import { DONE_MS, ERASE_MS, ERASE_STEP, WALK_MS, makeEditPlan } from "@/lib/diff";
 import type { EditJob, HandState } from "@/lib/types";
 import type { Resolved } from "@/lib/theme";
@@ -140,6 +141,12 @@ export function EditorPane({
     }
   }, []);
 
+  /** ツールのメニューを出す位置（手のそば） */
+  const menuAnchor = useCallback(() => {
+    const p = getPos();
+    return p ? { x: p.x + 40, y: p.y - 14 } : null;
+  }, [getPos]);
+
   /** 手を行へ向かわせる（行が画面外ならスクロールして見せる） */
   const placeHands = useCallback((line: number, column = 1) => {
     const ed = editorRef.current;
@@ -176,8 +183,10 @@ export function EditorPane({
         await sleep(WALK_MS);
         if (cancelled()) return false;
 
-        // 2. 消す（5 文字ずつ、消しゴム）
+        // 2. 消す（5 文字ずつ、消しゴム）。持ち替えは、メニューから kazu が選ぶ
         if (plan.eraseTo > plan.eraseFrom) {
+          await menu.pick("eraser", { anchor: menuAnchor, cancelled });
+          if (cancelled() || model.isDisposed()) return false;
           setPhase("erase");
           let end = plan.eraseTo;
           while (end > plan.eraseFrom) {
@@ -190,6 +199,9 @@ export function EditorPane({
             placeHands(a.lineNumber, a.column);
             await sleep(ERASE_MS);
           }
+          setPhase("walk"); // 消し終わり。鉛筆に持ち替える
+          await menu.pick("pencil", { anchor: menuAnchor, cancelled });
+          if (cancelled() || model.isDisposed()) return false;
         }
 
         // 3. 書く（1 文字ずつ、鉛筆）
@@ -220,7 +232,7 @@ export function EditorPane({
         }
       }
     },
-    [placeHands],
+    [placeHands, menuAnchor],
   );
 
   // 先頭の仕事を実行する。StrictMode で effect が 2 回走っても、打ち切られたら最初からやり直す

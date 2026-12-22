@@ -14,6 +14,7 @@ export function ChatPane({
   queued,
   onSend,
   onOpenFile,
+  onPreviewFile,
 }: {
   items: ChatItem[];
   files: Record<string, string>;
@@ -22,6 +23,7 @@ export function ChatPane({
   queued: number;
   onSend: (text: string) => void;
   onOpenFile: (path: string) => void;
+  onPreviewFile: (path: string) => void;
 }) {
   const [text, setText] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -39,6 +41,14 @@ export function ChatPane({
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [text]);
 
+  // しばらく何もしないと、最初の画面の kazu は眠そうな顔になる
+  const [sleepy, setSleepy] = useState(false);
+  useEffect(() => {
+    setSleepy(false);
+    const t = setTimeout(() => setSleepy(true), 25_000);
+    return () => clearTimeout(t);
+  }, [text, items.length]);
+
   const submit = () => {
     const t = text.trim();
     if (!t) return;
@@ -54,7 +64,7 @@ export function ChatPane({
         <div className="chat-inner">
           {items.length === 0 && (
             <div className="hero">
-              <KazuFace size={96} className="hero-face" />
+              <KazuFace size={96} className="hero-face" expr={sleepy ? "sleepy" : "normal"} />
               <h1>kazu code</h1>
               <p>コードを直接書き換えるコーディングAI。</p>
               <p className="hero-sub">下のボタンを押すか、やりたいことを日本語で伝えてね。必要なときだけ、エディタやターミナルを開いて作業するよ。</p>
@@ -90,7 +100,7 @@ export function ChatPane({
               case "file":
                 return (
                   <div key={it.id} className="row row-file">
-                    <FileCard path={it.path} content={files[it.path] ?? ""} onOpen={onOpenFile} />
+                    <FileCard path={it.path} content={files[it.path] ?? ""} onOpen={onOpenFile} onPreview={onPreviewFile} />
                   </div>
                 );
             }

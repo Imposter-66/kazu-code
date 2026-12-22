@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowserPane } from "@/components/BrowserPane";
 import { ChatPane } from "@/components/ChatPane";
-import { KazuFace } from "@/components/Character";
+import { KazuFace, type Expr } from "@/components/Character";
 import { Desktop, useDesktop } from "@/components/Desktop";
 import { FloatingFace, type WatcherMode } from "@/components/FloatingFace";
+import { KazuMenu } from "@/components/KazuMenu";
 import { EditorPane } from "@/components/EditorPane";
 import { TerminalPane } from "@/components/TerminalPane";
 import { setToken, useKazu } from "@/lib/kazu";
@@ -86,6 +87,9 @@ export default function Page() {
         case "terminal":
           return <TerminalPane jobs={kazu.termJobs} busy={kazu.busy} onJobDone={kazu.finishTerm} />;
         case "browser":
+          if (win.id.startsWith("pv:")) {
+            return <BrowserPane nonce={win.nonce ?? 1} html={kazu.files[win.file ?? ""] ?? ""} label={win.file} tap={false} />;
+          }
           return <BrowserPane nonce={win.nonce ?? 1} />;
       }
     },
@@ -100,6 +104,10 @@ export default function Page() {
         : kazu.conn === "offline"
           ? { cls: "pill-ng", text: "サーバーに繋がりません" }
           : { cls: "pill-wait", text: "確認中…" };
+
+  // 表情: 失敗や驚きがあればそれを優先。なければ、考え中＝回る点、作業中＝集中、終わり＝喜び
+  const expr: Expr =
+    kazu.mood ?? (watcher === "think" ? "think" : watcher === "watch" ? "focus" : watcher === "done" ? "happy" : "normal");
 
   return (
     <div className="app">
@@ -145,10 +153,24 @@ export default function Page() {
           queued={kazu.queue.length}
           onSend={kazu.send}
           onOpenFile={kazu.openFile}
+          onPreviewFile={kazu.previewFile}
         />
-        <Desktop desk={desk} busy={kazu.busy} hidden={speaking} renderBody={renderBody} />
+        <Desktop
+          desk={desk}
+          busy={kazu.busy}
+          hidden={speaking}
+          renderBody={renderBody}
+          renderHeadExtra={(w) =>
+            w.kind === "editor" && /\.html?$/i.test(w.file ?? "") ? (
+              <button type="button" className="win-act" onClick={() => kazu.previewFile(w.file!)}>
+                プレビュー
+              </button>
+            ) : null
+          }
+        />
       </main>
-      <FloatingFace mode={watcher} wins={desk.wins} />
+      <FloatingFace mode={watcher} wins={desk.wins} expr={expr} />
+      <KazuMenu />
     </div>
   );
 }

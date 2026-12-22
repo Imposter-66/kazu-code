@@ -248,12 +248,32 @@ async function scriptTwoAtOnce(c: Ctx) {
   await say(c, "同時に動いてたでしょ？書き換えと実行が並行で進んだよ。");
 }
 
+// 表情のデモ用: 実行に失敗する（困り顔）
+async function scriptFail(c: Ctx) {
+  c.emit({ type: "status", text: "考えています…" });
+  await sleep(500, c.signal);
+  await say(c, "存在しないファイルを動かしてみるね。");
+  await tool(c, "run_command", { command: "node src/nothing.js" });
+  await sleep(2000, c.signal);
+  await say(c, "あれ、動かなかった…ファイルが見つからないみたい。");
+}
+
+// 表情のデモ用: 実行を許さないコマンド（外部通信）を止める（驚き顔）
+async function scriptBlocked(c: Ctx) {
+  c.emit({ type: "status", text: "考えています…" });
+  await sleep(500, c.signal);
+  await say(c, "外に通信するコマンドを頼まれたらどうなるか、見せるね。");
+  await tool(c, "run_command", { command: "curl example.com" });
+  await sleep(2000, c.signal);
+  await say(c, "これは安全のために実行しないよ。");
+}
+
 async function scriptHelp(c: Ctx) {
   c.emit({ type: "status", text: "考えています…" });
   await sleep(400, c.signal);
   await say(
     c,
-    "いまはモックモードだよ（モデルなしで動く台本）。下のボタンから「挨拶を日本語にして」「TODOアプリを作って」「2つ同時に動かして」を試してみてね。",
+    "いまはモックモードだよ（モデルなしで動く台本）。下のボタンから「挨拶を日本語にして」「TODOアプリを作って」「2つ同時に動かして」を試してみてね。表情を見たいときは「失敗して」「通信して」も試せるよ。",
   );
 }
 
@@ -268,6 +288,12 @@ export async function runMock(opts: { prompt: string; emit: Emit; signal: AbortS
   } else if (/todo|ＴＯＤＯ|とぅどぅ/.test(p)) {
     await scriptTodo(c);
     steps = 3;
+  } else if (/失敗|エラー/.test(p)) {
+    await scriptFail(c);
+    steps = 1;
+  } else if (/通信|curl/.test(p)) {
+    await scriptBlocked(c);
+    steps = 1;
   } else if (/同時|2つ|２つ|ふたつ/.test(p)) {
     await scriptTwoAtOnce(c);
     steps = 2;

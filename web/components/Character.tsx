@@ -3,12 +3,51 @@
 import type { CSSProperties } from "react";
 import type { HandState, HandTool } from "@/lib/types";
 
-/** 顔。web/public/kazu-face.png を差し替えるだけで顔が変わる（コンポーネントは画像前提）。 */
-export function KazuFace({ size = 22, className = "", style }: { size?: number; className?: string; style?: CSSProperties }) {
+export type Expr = "normal" | "think" | "happy" | "surprised" | "troubled" | "focus" | "sleepy";
+
+const FACE_SRC: Record<Exclude<Expr, "think">, string> = {
+  normal: "/kazu-face.png", // 元の顔。この PNG を差し替えるだけで顔が変わる
+  happy: "/faces/happy.png",
+  surprised: "/faces/surprised.png",
+  troubled: "/faces/troubled.png",
+  focus: "/faces/focus.png",
+  sleepy: "/faces/sleepy.png",
+};
+
+/**
+ * 顔。表情は expr で選ぶ（normal / think / happy / surprised / troubled / focus / sleepy）。
+ * think は、輪郭の中で「点」がぐるぐる回る。
+ */
+export function KazuFace({
+  size = 22,
+  className = "",
+  style,
+  expr = "normal",
+}: {
+  size?: number;
+  className?: string;
+  style?: CSSProperties;
+  expr?: Expr;
+}) {
+  if (expr === "think") {
+    return (
+      <span
+        className={`kazu-face kazu-face-think ${className}`}
+        style={{ width: size, height: size, ...style }}
+        role="img"
+        aria-label="kazu（考え中）"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/faces/think.png" alt="" draggable={false} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="spinner" src="/faces/spinner.png" alt="" draggable={false} />
+      </span>
+    );
+  }
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src="/kazu-face.png"
+      src={FACE_SRC[expr]}
       width={size}
       height={size}
       alt="kazu"
@@ -30,11 +69,12 @@ const ERASER: [number, number][] = [
   [0, 2], [0, 3], [0, 4], [0, 5], [7, 2], [7, 3], [7, 4], [7, 5], [3, 2], [3, 3], [3, 4], [3, 5],
 ];
 
-function Tool({ tool, active }: { tool: HandTool; active: boolean }) {
+function Tool({ tool }: { tool: HandTool }) {
   const cells = tool === "pencil" ? PENCIL : ERASER;
   return (
     <svg
-      className={`hand-tool tool-${tool} ${active ? "on" : "off"}`}
+      key={tool}
+      className={`hand-tool tool-${tool}`}
       viewBox="0 0 9 8"
       width="18"
       height="16"
@@ -56,20 +96,15 @@ export function KazuHand({
   state,
   tool,
   mirror = false,
-  bubble = false,
 }: {
   state: HandState;
   tool: HandTool;
   mirror?: boolean;
-  bubble?: boolean;
 }) {
   return (
     <div className={`hand ${mirror ? "mirror" : ""}`} data-state={state} data-tool={tool} aria-hidden>
-      {bubble && state === "think" && <span className="hand-bubble">…</span>}
       <span className="hand-art" />
-      {/* 1本の手が両方を持ち、使うほうを持ち上げる */}
-      <Tool tool="eraser" active={tool === "eraser"} />
-      <Tool tool="pencil" active={tool === "pencil"} />
+      <Tool tool={tool} />
     </div>
   );
 }
