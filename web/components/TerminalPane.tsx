@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { KazuHand } from "./Character";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { hands } from "@/lib/hands";
 import type { HandState, TermJob } from "@/lib/types";
 
 type Line = { key: string; kind: "cmd" | "out" | "err"; text: string };
@@ -67,8 +67,21 @@ export function TerminalPane({
   }, [head?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!head) setHand(busy ? "think" : "hidden");
-  }, [head, busy]);
+    if (!head) setHand("hidden");
+  }, [head]);
+
+  // 実行の間だけ、手を1本借りる（キーを叩く → 結果を待つ → 終わり）。返すと顔のところへ戻る
+  const getPos = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.right - 66, y: r.bottom - 50 };
+  }, []);
+  useEffect(() => {
+    if (!head || hand === "hidden") hands.release("term");
+    else hands.claim({ id: "term", state: hand, tool: "pencil", getPos });
+  }, [head, hand, getPos]);
+  useEffect(() => () => hands.release("term"), []);
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight });
@@ -98,9 +111,6 @@ export function TerminalPane({
           <span className="term-caret" />
         </div>
       )}
-      <div className="term-hand">
-        <KazuHand state={hand} tool="pencil" bubble={hand === "think"} />
-      </div>
     </div>
   );
 }

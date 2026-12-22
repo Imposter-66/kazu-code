@@ -186,9 +186,6 @@ button.pill:hover { border-color: var(--accent); }
 /* ---------- エディタと手 ---------- */
 .editor-wrap { position: absolute; inset: 0; }
 .editor-loading { display: grid; place-items: center; height: 100%; color: var(--text-dim); font-size: 13px; }
-.hand-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
-.hand-pos { position: absolute; opacity: 0; transition: top 120ms linear, left 120ms linear, opacity 200ms; }
-.hand-pos[data-phase="walk"] { transition: top 420ms ease-in-out, left 420ms ease-in-out, opacity 200ms; }
 
 /* 手: kazu-hand.png をマスクにして --kazu-ink（currentColor）で塗る */
 .hand { position: relative; width: 100%; height: 100%; color: var(--kazu-ink); }
@@ -201,9 +198,17 @@ button.pill:hover { border-color: var(--accent); }
   image-rendering: pixelated;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.25));
 }
-.hand-tool { position: absolute; right: -6px; bottom: -8px; image-rendering: pixelated; }
-.hand.mirror .hand-tool { transform: scaleX(-1); }
-.tool-eraser { color: #ff9ab0; }
+/* 1本の手が鉛筆と消しゴムの両方を持つ。使うほうを持ち上げ、もう一方は下げて薄くする */
+.hand { --flip: 1; }
+.hand.mirror { --flip: -1; }
+.hand-tool {
+  position: absolute; image-rendering: pixelated; --ty: 0px;
+  transform: scaleX(var(--flip)) translateY(var(--ty)); transition: transform 0.18s, opacity 0.18s;
+}
+.tool-pencil { right: -6px; bottom: -8px; }
+.tool-eraser { right: 14px; bottom: -10px; color: #ff9ab0; }
+.hand-tool.on { --ty: -3px; opacity: 1; z-index: 1; }
+.hand-tool.off { --ty: 5px; opacity: 0.45; }
 .hand-bubble {
   position: absolute; left: 50%; top: -22px; transform: translateX(-50%) scaleX(1); padding: 0 8px; font-weight: 700;
   line-height: 1.3; background: var(--panel); border: 1px solid var(--kazu-ink); border-radius: 10px; color: var(--kazu-ink);
@@ -227,7 +232,6 @@ button.pill:hover { border-color: var(--accent); }
 .term-err { color: #ff7b7b; }
 .term-dim { color: #7d8ba3; }
 .term-caret { display: inline-block; width: 8px; height: 1.05em; background: #d7e2f5; vertical-align: text-bottom; animation: blink 1s steps(1) infinite; }
-.term-hand { position: absolute; right: 14px; bottom: 10px; width: 46px; height: 38px; pointer-events: none; }
 
 /* ---------- ブラウザ ---------- */
 .browser { position: absolute; inset: 0; display: flex; flex-direction: column; background: #fff; }
@@ -236,8 +240,6 @@ button.pill:hover { border-color: var(--accent); }
 .browser-url { flex: 1; padding: 2px 10px; font-size: 12px; color: var(--text-dim); background: var(--panel); border: 1px solid var(--border); border-radius: 999px; }
 .browser-view { position: relative; flex: 1; min-height: 0; }
 .browser-view iframe { width: 100%; height: 100%; border: 0; background: #fff; }
-.browser-hand { position: absolute; left: 46%; top: 42%; width: 46px; height: 38px; pointer-events: none; transition: opacity 0.2s; }
-.browser-hand[data-state="hidden"] { opacity: 0; }
 
 /* ---------- アニメーション ---------- */
 @keyframes blink { 50% { opacity: 0.25; } }
@@ -266,21 +268,21 @@ button.pill:hover { border-color: var(--accent); }
 /* ---------- 浮いている顔（監視役）: 常に一番手前 ---------- */
 .watcher {
   position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none;
-  transition: transform 1000ms cubic-bezier(0.45, 0, 0.2, 1), opacity 300ms;
+  transition: transform 1800ms cubic-bezier(0.4, 0, 0.2, 1), opacity 300ms; /* ゆっくり動く */
   will-change: transform;
 }
 .watcher-body {
   position: relative; width: 100%; height: 100%; display: grid; place-items: center;
   border-radius: 50%; background: var(--panel); border: 1px solid var(--border);
   box-shadow: var(--shadow); transform: rotate(var(--lean, 0deg));
-  transition: transform 1000ms ease-out;
+  transition: transform 1800ms ease-out;
 }
 .watcher-img { image-rendering: pixelated; }
 /* 書いている間: きょろきょろ見張る */
-.watcher[data-mode="watch"] .watcher-img { animation: peek 2.2s ease-in-out infinite; }
+.watcher[data-mode="watch"] .watcher-img { animation: peek 4s ease-in-out infinite; }
 /* 考え中: 首をかしげてゆらゆら */
-.watcher[data-mode="think"] .watcher-body { animation: ponder 2s ease-in-out infinite; }
-.watcher[data-mode="think"] .watcher-img { animation: tilt 2s ease-in-out infinite; }
+.watcher[data-mode="think"] .watcher-body { animation: ponder 3.2s ease-in-out infinite; }
+.watcher[data-mode="think"] .watcher-img { animation: tilt 3.2s ease-in-out infinite; }
 /* 終わり: ぴょんと跳ねる */
 .watcher[data-mode="done"] .watcher-body { animation: hop 0.5s ease-out 2; }
 .watcher-bubble {
@@ -290,7 +292,7 @@ button.pill:hover { border-color: var(--accent); }
 }
 .watcher-bubble i { font-style: normal; display: inline-block; animation: blink 1.2s infinite; }
 .watcher-ok { color: var(--ok); border-color: var(--ok); }
-@keyframes peek { 0%, 100% { transform: translateX(0) rotate(0); } 25% { transform: translateX(-3px) rotate(-6deg); } 70% { transform: translateX(3px) rotate(6deg); } }
+@keyframes peek { 0%, 100% { transform: translateX(0) rotate(0); } 25% { transform: translateX(-2px) rotate(-4deg); } 70% { transform: translateX(2px) rotate(4deg); } }
 @keyframes tilt { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(10deg) translateY(-2px); } }
 @keyframes ponder { 50% { transform: rotate(var(--lean, 0deg)) translateY(-4px); } }
 @keyframes hop { 40% { transform: translateY(-12px); } }
@@ -309,3 +311,8 @@ button.pill:hover { border-color: var(--accent); }
 .desktop { transition: opacity 250ms ease; }
 .desktop[data-hidden="true"] { opacity: 0; visibility: hidden; transition: opacity 250ms ease, visibility 0s 250ms; }
 @keyframes talk { 50% { transform: translateY(-1px) scale(1.04); } }
+
+/* 手のレイヤー: 顔のひとつ下（99）。ふだんは顔についてくる */
+.hands-layer { position: fixed; inset: 0; z-index: 99; pointer-events: none; }
+.hand-slot { position: absolute; left: 0; top: 0; width: 46px; height: 38px; opacity: 0; transition: opacity 0.3s; will-change: transform; }
+.watcher[data-snap="1"], .watcher[data-snap="1"] .watcher-body { transition: opacity 300ms; }

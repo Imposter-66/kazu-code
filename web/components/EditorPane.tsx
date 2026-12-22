@@ -3,9 +3,9 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BeforeMount, OnMount } from "@monaco-editor/react";
-import { KazuHand } from "./Character";
+import { hands } from "@/lib/hands";
 import { DONE_MS, ERASE_MS, ERASE_STEP, WALK_MS, makeEditPlan } from "@/lib/diff";
-import type { EditJob, HandState, HandTool } from "@/lib/types";
+import type { EditJob, HandState } from "@/lib/types";
 import type { Resolved } from "@/lib/theme";
 
 const Editor = dynamic(
@@ -24,9 +24,7 @@ type EditorInstance = Parameters<OnMount>[0];
 type MonacoApi = Parameters<OnMount>[1];
 
 const LINE_HEIGHT = 26;
-const HAND_W = 46;
 const HAND_H = 38;
-const HAND_GAP = 62; // 2本目の手との間隔
 
 const LANG: Record<string, string> = {
   js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",
@@ -87,8 +85,6 @@ export function EditorPane({
   path,
   initial,
   jobs,
-  others,
-  busy,
   theme,
   onJobDone,
   onChange,
@@ -96,9 +92,6 @@ export function EditorPane({
   path: string;
   initial: string;
   jobs: EditJob[];
-  /** 自分以外に開いているウィンドウの数 */
-  others: number;
-  busy: boolean;
   theme: Resolved;
   onJobDone: (id: string) => void;
   onChange: (content: string) => void;
@@ -108,16 +101,16 @@ export function EditorPane({
   const editorRef = useRef<EditorInstance | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
   const animating = useRef(false);
-  const handA = useRef<HTMLDivElement | null>(null);
-  const handB = useRef<HTMLDivElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const cursor = useRef({ line: 1, column: 1 }); // 手が向かう位置（エディタ内の行・桁）
   const doneIds = useRef(new Set<string>());
   const onJobDoneRef = useRef(onJobDone);
   onJobDoneRef.current = onJobDone;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const twoHands = others === 0;
   const working = jobs.length > 0;
+  const claimId = `ed:${path}`;
 
   const beforeMount: BeforeMount = useCallback((monaco) => defineThemes(monaco), []);
 
@@ -132,27 +125,29 @@ export function EditorPane({
     monacoRef.current?.editor.setTheme(theme === "light" ? "kazu-light" : "kazu-dark");
   }, [theme, ready]);
 
-  /** 手を行へ移す（行が画面外ならスクロールして見せる）。React の再描画を避けて直接動かす */
+  /** 手の左上の画面座標。ウィンドウが動かされても、毎フレーム呼ばれるのでついてくる */
+  const getPos = useCallback(() => {
+    const ed = editorRef.current;
+    const wrap = wrapRef.current;
+    if (!ed || !wrap) return null;
+    try {
+      const pos = ed.getScrolledVisiblePosition({ lineNumber: cursor.current.line, column: cursor.current.column });
+      if (!pos) return null;
+      const r = wrap.getBoundingClientRect();
+      return { x: r.left + pos.left + 4, y: r.top + pos.top - HAND_H + 6 };
+    } catch {
+      return null; // エディタが破棄された後
+    }
+  }, []);
+
+  /** 手を行へ向かわせる（行が画面外ならスクロールして見せる） */
   const placeHands = useCallback((line: number, column = 1) => {
     const ed = editorRef.current;
     const monaco = monacoRef.current;
     if (!ed || !monaco) return;
+    cursor.current = { line, column };
     try {
       ed.revealLineInCenterIfOutsideViewport(line, monaco.editor.ScrollType.Immediate);
-      const pos = ed.getScrolledVisiblePosition({ lineNumber: line, column });
-      if (!pos) return;
-      const top = pos.top - HAND_H + 6;
-      const left = pos.left - 4;
-      if (handA.current) {
-        handA.current.style.top = `${top}px`;
-        handA.current.style.left = `${left + 8}px`;
-        handA.current.style.opacity = "1";
-      }
-      if (handB.current) {
-        handB.current.style.top = `${top + 4}px`;
-        handB.current.style.left = `${Math.max(2, left - HAND_GAP)}px`;
-        handB.current.style.opacity = "1";
-      }
     } catch {
       /* エディタが破棄された後 */
     }
@@ -247,24 +242,20 @@ export function EditorPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, headId, runJob]);
 
-  // 仕事が無いときは、待機（…）か、非表示
+  // 書き込みの間だけ、手を1本借りる。1本で鉛筆と消しゴムを持ち替える。終わったら顔へ返す
   useEffect(() => {
-    if (working) return;
-    setPhase(busy ? "think" : "hidden");
-    if (!busy) {
-      if (handA.current) handA.current.style.opacity = "0";
-      if (handB.current) handB.current.style.opacity = "0";
-    } else {
-      placeHands(1);
+    if (!working) {
+      setPhase("hidden");
+      hands.release(claimId);
+      return;
     }
-  }, [working, busy, placeHands, ready]);
-
-  const stateA: HandState = phase === "erase" && twoHands ? "think" : phase;
-  const stateB: HandState = phase === "erase" ? "erase" : phase === "write" ? "think" : phase;
-  const toolA: HandTool = twoHands ? "pencil" : phase === "erase" ? "eraser" : "pencil";
+    const state: HandState = phase === "hidden" || phase === "think" ? "walk" : phase;
+    hands.claim({ id: claimId, state, tool: phase === "erase" ? "eraser" : "pencil", getPos });
+  }, [working, phase, claimId, getPos]);
+  useEffect(() => () => hands.release(claimId), [claimId]);
 
   return (
-    <div className="editor-wrap">
+    <div className="editor-wrap" ref={wrapRef}>
       <Editor
         height="100%"
         language={langOf(path)}
@@ -292,16 +283,6 @@ export function EditorPane({
           tabSize: 2,
         }}
       />
-      <div className="hand-layer">
-        <div className="hand-pos" ref={handA} style={{ width: HAND_W, height: HAND_H }} data-phase={phase}>
-          <KazuHand state={stateA} tool={toolA} bubble={phase === "think"} />
-        </div>
-        {twoHands && (
-          <div className="hand-pos" ref={handB} style={{ width: HAND_W, height: HAND_H }} data-phase={phase}>
-            <KazuHand state={stateB} tool="eraser" mirror />
-          </div>
-        )}
-      </div>
     </div>
   );
 }

@@ -68,7 +68,6 @@ export default function Page() {
 
   const renderBody = useCallback(
     (win: WinState) => {
-      const others = desk.wins.length - 1;
       switch (win.kind) {
         case "editor": {
           const path = win.file ?? "";
@@ -78,8 +77,6 @@ export default function Page() {
               path={path}
               initial={jobs[0]?.before ?? kazu.files[path] ?? ""}
               jobs={jobs}
-              others={others}
-              busy={kazu.busy}
               theme={theme}
               onJobDone={kazu.finishEdit}
               onChange={(c) => kazu.updateFile(path, c)}
