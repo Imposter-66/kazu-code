@@ -161,7 +161,7 @@ export function FloatingFace({ mode, wins, expr = "normal" }: { mode: WatcherMod
             data-claimed={claim ? "1" : "0"}
             style={{ opacity: handsShown ? 1 : 0 }}
           >
-            <KazuHand state={claim?.state ?? followState} tool={claim?.tool ?? "pencil"} mirror={i === 1} />
+            <KazuHand state={claim?.state ?? followState} tool={claim?.tool ?? "pencil"} mirror={i === 0} />
           </div>
         );
       })}

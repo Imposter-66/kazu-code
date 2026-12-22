@@ -105,9 +105,26 @@ export default function Page() {
           ? { cls: "pill-ng", text: "サーバーに繋がりません" }
           : { cls: "pill-wait", text: "確認中…" };
 
-  // 表情: 失敗や驚きがあればそれを優先。なければ、考え中＝回る点、作業中＝集中、終わり＝喜び
+  // 作業中はずっと険しい顔にならないよう、いろいろな表情を気まぐれに切り替える
+  const [ambient, setAmbient] = useState<Expr>("normal");
+  useEffect(() => {
+    if (watcher !== "watch") return;
+    const pool: Expr[] = ["normal", "happy", "focus", "normal", "happy", "surprised", "sleepy", "normal"];
+    let last: Expr = "normal";
+    const tick = () => {
+      let next = last;
+      while (next === last) next = pool[Math.floor(Math.random() * pool.length)];
+      last = next;
+      setAmbient(next);
+    };
+    tick();
+    const id = window.setInterval(tick, 2600);
+    return () => window.clearInterval(id);
+  }, [watcher]);
+
+  // 表情: 失敗や驚きがあればそれを優先。考え中＝回る点、作業中＝いろいろ、終わり＝喜び
   const expr: Expr =
-    kazu.mood ?? (watcher === "think" ? "think" : watcher === "watch" ? "focus" : watcher === "done" ? "happy" : "normal");
+    kazu.mood ?? (watcher === "think" ? "think" : watcher === "watch" ? ambient : watcher === "done" ? "happy" : "normal");
 
   return (
     <div className="app">
