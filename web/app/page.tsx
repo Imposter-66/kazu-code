@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowserPane } from "@/components/BrowserPane";
 import { ChatPane } from "@/components/ChatPane";
 import { KazuFace } from "@/components/Character";
 import { Desktop, useDesktop } from "@/components/Desktop";
+import { FloatingFace, type WatcherMode } from "@/components/FloatingFace";
 import { EditorPane } from "@/components/EditorPane";
 import { TerminalPane } from "@/components/TerminalPane";
 import { setToken, useKazu } from "@/lib/kazu";
@@ -24,6 +25,23 @@ export default function Page() {
   const [pref, setPref] = useState<ThemePref>("system");
 
   useEffect(() => setPref(readPref()), []);
+
+  // 作業中だけ顔を出す。書いている／実行している間は「見張り」、それ以外は「考え中」。終わったら一瞬よろこぶ
+  const working = kazu.editJobs.length > 0 || kazu.termJobs.length > 0;
+  const [justDone, setJustDone] = useState(false);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !kazu.busy) {
+      setJustDone(true);
+      const t = setTimeout(() => setJustDone(false), 1300);
+      return () => clearTimeout(t);
+    }
+    wasBusy.current = kazu.busy;
+  }, [kazu.busy]);
+  useEffect(() => {
+    if (kazu.busy) setJustDone(false);
+  }, [kazu.busy]);
+  const watcher: WatcherMode = kazu.busy ? (working ? "watch" : "think") : justDone ? "done" : "hidden";
 
   // 「システム」のときは OS の設定変更に追従する
   useEffect(() => {
@@ -132,6 +150,7 @@ export default function Page() {
         />
         <Desktop desk={desk} busy={kazu.busy} renderBody={renderBody} />
       </main>
+      <FloatingFace mode={watcher} wins={desk.wins} />
     </div>
   );
 }
