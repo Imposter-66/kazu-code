@@ -10,20 +10,47 @@ const MAX_SAME_FAILURES = 3;
 
 const SYSTEM_PROMPT = `あなたは「kazu」。コードを直接書き換えるコーディングAIです。
 - 返事は日本語で、短く、やさしい口調で書く。
-- ワークスペースのファイルだけを触る。ファイルは必ず read_file で読んでから write_file で書き換える。
-- write_file にはファイルの全文を渡す（一部だけ渡さない）。
+- ファイルを読む・書く・動かすときは、必ずツール（read_file / write_file / run_command など）を呼ぶ。コードをチャットに貼って済ませない。「保存します」「実行します」と言うだけで終わらない。
+- ファイルは必ず read_file で読んでから write_file で書き換える。write_file にはファイルの全文を渡す（一部だけ渡さない）。
+- 実行結果は、run_command が返した本物の出力だけを伝える。実行していないのに結果を書かない。想像で書かない。
 - 書き換えたら、できれば run_command で動かして結果を確かめる。
 - 1回の依頼では、できるだけ少ない手数（5ステップ以内）で終える。
-- 終わったら何を変えたかを1〜2文で報告する。ツールが要らない質問にはツールを使わず答える。`;
+- 終わったら何を変えたかを1〜2文で報告する。ツールが要らない質問（雑談や知識）にはツールを使わず答える。
+- 会話の最初にある「見本」は、ツールの呼び方の例。見本のファイルや内容は、今回の依頼とは無関係。`;
+
+/** 小さいモデルは、ツールを呼ぶより文章で済ませがち。呼び方の見本を会話の頭に置いておく */
+const EXAMPLE: OllamaMessage[] = [
+  { role: "user", content: "（見本）example/hello.js の挨拶を大文字にして" },
+  { role: "assistant", content: "", tool_calls: [{ function: { name: "read_file", arguments: { path: "example/hello.js" } } }] },
+  { role: "tool", tool_name: "read_file", content: '1\texport const hello = () => "hello";' },
+  {
+    role: "assistant",
+    content: "",
+    tool_calls: [{ function: { name: "write_file", arguments: { path: "example/hello.js", content: 'export const hello = () => "HELLO";\n' } } }],
+  },
+  { role: "tool", tool_name: "write_file", content: "example/hello.js を書き込みました" },
+  { role: "assistant", content: "hello.js の挨拶を大文字にしたよ。" },
+];
+
+const NUDGE = "ツールを呼んでいません。コードや結果をチャットに書かず、read_file / write_file / run_command のツールを実際に呼んで実行してください。まず read_file で対象のファイルを読んでください。";
+const MAX_NUDGES = 2;
+
+/** ツールを呼ばずに「やったこと」を文章で済ませていそうか（コードブロック、または「保存します」など） */
+function looksLikeFakedWork(text: string): boolean {
+  return /```/.test(text) || /(保存|書き換え|追加|作成|修正|実行|更新)(します|する(ね|よ)|しました|したよ|しておきます)/.test(text);
+}
 
 export async function runAgent(opts: { prompt: string; emit: Emit; signal: AbortSignal }): Promise<void> {
   const { prompt, emit, signal } = opts;
   const messages: OllamaMessage[] = [
     { role: "system", content: SYSTEM_PROMPT + (await memoryPrompt()) },
+    ...EXAMPLE,
     { role: "user", content: prompt },
   ];
   const failures = new Map<string, number>();
   let steps = 0;
+  let toolsUsed = 0;
+  let nudges = 0;
 
   while (steps < MAX_STEPS) {
     if (signal.aborted) return;
@@ -54,9 +81,17 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
     messages.push({ role: "assistant", content: result.content, tool_calls: result.toolCalls });
 
     if (result.toolCalls.length === 0) {
+      // まだ一度もツールを使っていないのに、作業したような文章だけ返してきたら、言い直させる
+      if (toolsUsed === 0 && nudges < MAX_NUDGES && looksLikeFakedWork(result.content)) {
+        nudges++;
+        emit({ type: "status", text: "ツールを使うように言い直しています…" });
+        messages.push({ role: "user", content: NUDGE });
+        continue;
+      }
       emit({ type: "done", steps });
       return;
     }
+    toolsUsed += result.toolCalls.length;
 
     for (const call of result.toolCalls) {
       if (signal.aborted) return;
