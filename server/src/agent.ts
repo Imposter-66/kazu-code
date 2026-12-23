@@ -18,6 +18,7 @@ const SYSTEM_PROMPT = `あなたは「kazu」。コードを直接書き換え�
 - 実行結果は、run_command が返した本物の出力だけを伝える。実行していないのに結果を書かない。想像で書かない。
 - 書き換えたら、できれば run_command で動かして結果を確かめる。
 - 1回の依頼では、できるだけ少ない手数（5ステップ以内）で終える。
+- 会話の履歴にある「（行った操作: …）」は、過去の記録。自分の返事にそういう記録を書かない。履歴のファイルの中身は古いかもしれないので、書き換える前に必ず read_file で読み直す。
 - 終わったら何を変えたかを1〜2文で報告する。ツールが要らない質問（雑談や知識）にはツールを使わず答える。`;
 
 const NUDGE =
@@ -36,10 +37,16 @@ function looksLikeFakedWork(text: string): boolean {
   return /```/.test(text) || /(保存|書き換え|追加|作成|修正|実行|更新|開き|読み|読む|確認し|調べ|見てみ)(します|する(ね|よ)|しました|したよ|しておきます|ます)/.test(text);
 }
 
-export async function runAgent(opts: { prompt: string; emit: Emit; signal: AbortSignal }): Promise<void> {
-  const { prompt, emit, signal } = opts;
+export async function runAgent(opts: {
+  prompt: string;
+  history?: { role: "user" | "assistant"; content: string }[];
+  emit: Emit;
+  signal: AbortSignal;
+}): Promise<void> {
+  const { prompt, history = [], emit, signal } = opts;
   const messages: OllamaMessage[] = [
     { role: "system", content: SYSTEM_PROMPT + (await memoryPrompt()) },
+    ...history,
     { role: "user", content: prompt },
   ];
   const failures = new Map<string, number>();

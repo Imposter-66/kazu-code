@@ -18,6 +18,20 @@ await loadConfig();
 const TOKEN = process.env.KAZU_TOKEN ?? "";
 const HEARTBEAT_MS = 15_000;
 
+/** 画面から来た会話の履歴を、安全な形に整える（件数・長さ・役割を絞る） */
+function sanitizeHistory(raw: unknown): { role: "user" | "assistant"; content: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { role: "user" | "assistant"; content: string }[] = [];
+  for (const m of raw.slice(-10)) {
+    if (!m || typeof m !== "object") continue;
+    const { role, content } = m as { role?: unknown; content?: unknown };
+    if ((role !== "user" && role !== "assistant") || typeof content !== "string" || !content.trim()) continue;
+    out.push({ role, content: content.slice(0, 800) });
+  }
+  while (out.length && out[0].role !== "user") out.shift();
+  return out;
+}
+
 const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
 
 await app.register(cors, {
@@ -117,9 +131,10 @@ app.delete("/api/connection", async (req, reply) => {
 });
 
 app.post("/api/chat", async (req, reply) => {
-  const body = (req.body ?? {}) as { prompt?: unknown };
+  const body = (req.body ?? {}) as { prompt?: unknown; history?: unknown };
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt) return reply.code(400).send({ ok: false, error: "prompt が空です" });
+  const history = sanitizeHistory(body.history);
 
   reply.hijack();
   const res = reply.raw;
@@ -154,7 +169,7 @@ app.post("/api/chat", async (req, reply) => {
       emit({ type: "say_end" });
       emit({ type: "done", steps: 0 });
     } else if (isMock()) await runMock({ prompt, emit, signal: abort.signal });
-    else await runAgent({ prompt, emit, signal: abort.signal });
+    else await runAgent({ prompt, history, emit, signal: abort.signal });
   } catch (e) {
     if (!abort.signal.aborted) {
       emit({ type: "error", message: e instanceof Error ? e.message : String(e) });

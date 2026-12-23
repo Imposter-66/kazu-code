@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopApi } from "@/components/Desktop";
 import type { Expr } from "@/components/Character";
 import { menu } from "./menu";
+import { buildHistory } from "./history";
 import type { ChatItem, EditJob, Health, KazuEvent, TermJob } from "./types";
 
 const TOKEN_KEY = "kazu-token";
@@ -44,10 +45,12 @@ function argText(name: string, args: Record<string, unknown>): string {
 
 export function useKazu(desk: DesktopApi) {
   const [items, setItems] = useState<ChatItem[]>([]);
+  const itemsRef = useRef<ChatItem[]>([]);
+  itemsRef.current = items;
   const [status, setStatus] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [pending, setPending] = useState(0); // 画面側で動いている作業（アニメ・実行表示・ブラウザ）の数
-  const [queue, setQueue] = useState<string[]>([]);
+  const [queue, setQueue] = useState<{ id: string; text: string }[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
   const [conn, setConn] = useState<"checking" | "ok" | "offline" | "auth">("checking");
   const [files, setFiles] = useState<Record<string, string>>({});
@@ -249,8 +252,11 @@ export function useKazu(desk: DesktopApi) {
   );
 
   const start = useCallback(
-    async (prompt: string) => {
+    async (prompt: string, userId: string) => {
       runNo.current++;
+      // この依頼より前の会話だけを、履歴として渡す（待たされている後ろの依頼は含めない）
+      const at = itemsRef.current.findIndex((i) => i.id === userId);
+      const history = buildHistory(at >= 0 ? itemsRef.current.slice(0, at) : itemsRef.current);
       setStreaming(true);
       setStatus("考えています…");
       const ac = new AbortController();
@@ -259,7 +265,7 @@ export function useKazu(desk: DesktopApi) {
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "content-type": "application/json", ...authHeaders() },
-          body: JSON.stringify({ prompt }),
+          body: JSON.stringify({ prompt, history }),
           signal: ac.signal,
         });
         if (res.status === 401) throw new Error("トークンが違います。右上の接続表示からトークンを入れてください");
@@ -311,22 +317,23 @@ export function useKazu(desk: DesktopApi) {
     if (streaming || pending > 0 || queue.length === 0) return;
     const [next, ...rest] = queue;
     setQueue(rest);
-    start(next);
+    start(next.text, next.id);
   }, [streaming, pending, queue, start]);
 
   const send = useCallback(
     (raw: string) => {
       const prompt = raw.trim();
       if (!prompt) return;
-      setItems((a) => [...a, { id: uid("u"), type: "user", text: prompt }]);
+      const userId = uid("u");
+      setItems((a) => [...a, { id: userId, type: "user", text: prompt }]);
       if (busy) {
-        setQueue((q) => [...q, prompt]);
+        setQueue((q) => [...q, { id: userId, text: prompt }]);
         setItems((a) => [
           ...a,
           { id: uid("s"), type: "system", text: "いまの作業が終わったら、続けて取りかかります" },
         ]);
       } else {
-        start(prompt);
+        start(prompt, userId);
       }
     },
     [busy, start],
