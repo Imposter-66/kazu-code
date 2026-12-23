@@ -4,6 +4,9 @@ import { clip, execTool, TOOL_DEFS } from "./tools.js";
 import { chatStream, type OllamaMessage } from "./ollama.js";
 import { estimateEditMs, sleep, type Emit } from "./events.js";
 import { memoryPrompt } from "./memory.js";
+import { extractToolCalls, maybeToolText } from "./toolparse.js";
+
+const TOOL_NAMES = new Set<string>(TOOL_DEFS.map((t) => (t as { function: { name: string } }).function.name));
 
 const MAX_STEPS = Number(process.env.KAZU_MAX_STEPS ?? 12);
 const MAX_SAME_FAILURES = 3;
@@ -15,22 +18,7 @@ const SYSTEM_PROMPT = `あなたは「kazu」。コードを直接書き換え�
 - 実行結果は、run_command が返した本物の出力だけを伝える。実行していないのに結果を書かない。想像で書かない。
 - 書き換えたら、できれば run_command で動かして結果を確かめる。
 - 1回の依頼では、できるだけ少ない手数（5ステップ以内）で終える。
-- 終わったら何を変えたかを1〜2文で報告する。ツールが要らない質問（雑談や知識）にはツールを使わず答える。
-- 会話の最初にある「見本」は、ツールの呼び方の例。見本のファイルや内容は、今回の依頼とは無関係。`;
-
-/** 小さいモデルは、ツールを呼ぶより文章で済ませがち。呼び方の見本を会話の頭に置いておく */
-const EXAMPLE: OllamaMessage[] = [
-  { role: "user", content: "（見本）example/hello.js の挨拶を大文字にして" },
-  { role: "assistant", content: "", tool_calls: [{ function: { name: "read_file", arguments: { path: "example/hello.js" } } }] },
-  { role: "tool", tool_name: "read_file", content: '1\texport const hello = () => "hello";' },
-  {
-    role: "assistant",
-    content: "",
-    tool_calls: [{ function: { name: "write_file", arguments: { path: "example/hello.js", content: 'export const hello = () => "HELLO";\n' } } }],
-  },
-  { role: "tool", tool_name: "write_file", content: "example/hello.js を書き込みました" },
-  { role: "assistant", content: "hello.js の挨拶を大文字にしたよ。" },
-];
+- 終わったら何を変えたかを1〜2文で報告する。ツールが要らない質問（雑談や知識）にはツールを使わず答える。`;
 
 const NUDGE = "ツールを呼んでいません。コードや結果をチャットに書かず、read_file / write_file / run_command のツールを実際に呼んで実行してください。まず read_file で対象のファイルを読んでください。";
 const MAX_NUDGES = 2;
@@ -44,7 +32,6 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
   const { prompt, emit, signal } = opts;
   const messages: OllamaMessage[] = [
     { role: "system", content: SYSTEM_PROMPT + (await memoryPrompt()) },
-    ...EXAMPLE,
     { role: "user", content: prompt },
   ];
   const failures = new Map<string, number>();
@@ -58,6 +45,8 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
     emit({ type: "status", text: "考えています…" });
 
     let said = false;
+    let held: string | null = null; // ツール呼び出しの文章かもしれない間は、画面に流さず溜める
+    let head = "";
     let result;
     try {
       result = await chatStream({
@@ -65,6 +54,19 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
         tools: TOOL_DEFS,
         signal,
         onDelta: (t) => {
+          if (held !== null) {
+            held += t;
+            return;
+          }
+          if (!said) {
+            head += t;
+            if (!head.trim()) return; // 空白だけの間は様子を見る
+            if (maybeToolText(head)) {
+              held = head;
+              return;
+            }
+            t = head;
+          }
           said = true;
           emit({ type: "say", delta: t });
         },
@@ -76,13 +78,29 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
       emit({ type: "done", steps });
       return;
     }
+
+    // Ollama がツール呼び出しと認識しなかった場合、文章の中から拾う
+    let toolCalls = result.toolCalls;
+    let text = result.content;
+    if (toolCalls.length === 0) {
+      const x = extractToolCalls(text, TOOL_NAMES);
+      if (x) {
+        toolCalls = x.calls;
+        text = x.rest;
+        if (held !== null) held = x.rest ? x.rest : null; // 拾えた分は画面に出さない
+      }
+    }
+    if (held) {
+      said = true;
+      emit({ type: "say", delta: held });
+    }
     if (said) emit({ type: "say_end" });
 
-    messages.push({ role: "assistant", content: result.content, tool_calls: result.toolCalls });
+    messages.push({ role: "assistant", content: text, tool_calls: toolCalls });
 
-    if (result.toolCalls.length === 0) {
+    if (toolCalls.length === 0) {
       // まだ一度もツールを使っていないのに、作業したような文章だけ返してきたら、言い直させる
-      if (toolsUsed === 0 && nudges < MAX_NUDGES && looksLikeFakedWork(result.content)) {
+      if (toolsUsed === 0 && nudges < MAX_NUDGES && looksLikeFakedWork(text)) {
         nudges++;
         emit({ type: "status", text: "ツールを使うように言い直しています…" });
         messages.push({ role: "user", content: NUDGE });
@@ -91,9 +109,9 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
       emit({ type: "done", steps });
       return;
     }
-    toolsUsed += result.toolCalls.length;
+    toolsUsed += toolCalls.length;
 
-    for (const call of result.toolCalls) {
+    for (const call of toolCalls) {
       if (signal.aborted) return;
       const name = call.function.name;
       let args: Record<string, unknown> = {};
