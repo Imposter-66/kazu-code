@@ -26,10 +26,12 @@ const NUDGE =
 const MAX_NUDGES = 2;
 
 /** 「ファイルを触る作業の依頼」らしいか。質問や雑談は false */
-function isActionRequest(prompt: string): boolean {
-  if (/[\w./-]+\.(js|mjs|ts|tsx|jsx|html|css|json|py|md|txt|sh)\b/i.test(prompt)) return true; // ファイル名が出てくる
-  if (/[?？]\s*$|(教えて|とは|って何|ですか|でしょうか)[。!！\s]*$/.test(prompt)) return false;
-  return /(して|てください|ください|てみて|足す|直す|作る|書く|消す|変える)[。!！\s]*$/.test(prompt);
+export function isActionRequest(prompt: string): boolean {
+  const p = prompt.trim();
+  if (/[\w./-]+\.(js|mjs|ts|tsx|jsx|html|css|json|py|md|txt|sh)\b/i.test(p)) return true; // ファイル名が出てくる
+  if (/[?？]\s*$|(教えて|とは|って何|ですか|でしょうか|かな)[。!！\s]*$/.test(p)) return false;
+  if (/(作って|書いて|直して|足して|消して|変えて|開いて|読んで|動かして|試して|実行|作成|追加|修正|削除|更新|アプリ|ファイル)/.test(p)) return true;
+  return /(て|で|ください|ろ|する|やる)[。!！\s]*$/.test(p); // 「〜して」「〜ってみて」「〜で」など
 }
 
 /** ツールを呼ばずに「やったこと・やること」を文章で済ませていそうか（コードブロック、「保存します」「開きます」など） */

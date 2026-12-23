@@ -14,7 +14,11 @@ export function buildHistory(items: ChatItem[]): HistoryMsg[] {
   let say = "";
   let acts: string[] = [];
   const flush = () => {
-    const text = say.trim();
+    // 過去の返事に貼られたコードや、ツール呼び出しの文章は、モデルが真似するので履歴から外す
+    const text = say
+      .replace(/```[\s\S]*?```/g, "（コードは省略）")
+      .replace(/\{\s*"name"\s*:[\s\S]*?\}\s*\}/g, "")
+      .trim();
     const note = acts.length ? `（行った操作: ${acts.join(" / ")}）` : "";
     if (text || note) out.push({ role: "assistant", content: clip([text, note].filter(Boolean).join("\n"), MAX_EACH) });
     say = "";
