@@ -12,7 +12,7 @@ import { MemoryPanel } from "@/components/MemoryPanel";
 import { EditorPane } from "@/components/EditorPane";
 import { TerminalPane } from "@/components/TerminalPane";
 import { setToken, useKazu } from "@/lib/kazu";
-import { applyPref, readPref, useResolvedTheme, type ThemePref } from "@/lib/theme";
+import { applyPref, readPref, useResolvedTheme, watchSystemTheme, type ThemePref } from "@/lib/theme";
 import type { WinState } from "@/lib/types";
 
 const THEMES: { id: ThemePref; label: string }[] = [
@@ -47,13 +47,10 @@ export default function Page() {
   const speaking = kazu.items.some((i) => i.type === "kazu" && i.streaming);
   const watcher: WatcherMode = speaking ? "talk" : kazu.busy ? (working ? "watch" : "think") : justDone ? "done" : "hidden";
 
-  // 「システム」のときは OS の設定変更に追従する
+  // 「システム」のときは OS の設定変更に追従する（設定は保存されたものを見るので、pref の読み込み前でも安全）
   useEffect(() => {
     if (pref !== "system") return;
-    const mq = window.matchMedia("(prefers-color-scheme: light)");
-    const on = () => applyPref("system");
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    return watchSystemTheme();
   }, [pref]);
 
   const choose = (p: ThemePref) => {

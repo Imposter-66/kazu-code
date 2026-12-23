@@ -49,3 +49,7 @@
 - 道具が要る依頼なのにツールを呼ばなかったら、言い直しを頼むのではなく、`forceToolStep` で「次の操作を1つ、JSON で選ばせる」→ それをツール呼び出しとして実行する（最大3回）。1回目は read_file / list_dir / search_code / write_file / run_command、書き換えが要るのに書かずにコードをチャットに貼った場合は write_file / run_command。`none` を選んだら、そのまま終える。
 - 言い直しの文（旧 NUDGE）は廃止。小さいモデルは「了解しました」と返すだけだったため。
 - 1依頼あたり、モデルの呼び出しが1回（判断）増える。
+
+## テーマ「システム」
+- OS が「ダーク」と言ったときだけダーク、それ以外（ライト／no-preference）はライト。以前は「ライトと言われなければダーク」で、ブラウザが no-preference を返すとダークになっていた。`lib/theme.ts` と `app/layout.tsx` の初期化スクリプトの両方で同じ判定にすること。
+- `watchSystemTheme()`: OS の切替に加え、タブ復帰（pageshow / focus / visibilitychange）でも取り直す。
