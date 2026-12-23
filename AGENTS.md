@@ -53,3 +53,6 @@
 ## テーマ「システム」
 - OS が「ダーク」と言ったときだけダーク、それ以外（ライト／no-preference）はライト。以前は「ライトと言われなければダーク」で、ブラウザが no-preference を返すとダークになっていた。`lib/theme.ts` と `app/layout.tsx` の初期化スクリプトの両方で同じ判定にすること。
 - `watchSystemTheme()`: OS の切替に加え、タブ復帰（pageshow / focus / visibilitychange）でも取り直す。
+
+## qwen3 など「考える」モデル
+- `ollama.ts`: qwen3 / deepseek-r1 / gpt-oss には `think: false` を付けて速く答えさせる。念のため、返事に `<think>…</think>` が混ざっても `ThinkFilter` が取り除く（タグが chunk の境目で割れても可）。

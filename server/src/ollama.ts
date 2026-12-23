@@ -2,6 +2,52 @@
 
 import { modelName, ollamaUrl } from "./config.js";
 
+/** 「考える過程」を出すタイプのモデル。速く、素直に答えさせるため think を切る */
+const THINKERS = /^(qwen3|deepseek-r1|gpt-oss)|thinking/i;
+const thinkOpt = () => (THINKERS.test(modelName()) ? { think: false } : {});
+
+/** ストリームから <think>…</think> を取り除く。タグが chunk の境目で割れても大丈夫なように、末尾の「タグの途中かも」は持ち越す */
+export class ThinkFilter {
+  private inThink = false;
+  private carry = "";
+  push(chunk: string): string {
+    let s = this.carry + chunk;
+    this.carry = "";
+    let out = "";
+    for (;;) {
+      if (this.inThink) {
+        const e = s.indexOf("</think>");
+        if (e < 0) {
+          this.carry = tailPrefix(s, "</think>");
+          return out;
+        }
+        s = s.slice(e + 8);
+        this.inThink = false;
+      } else {
+        const b = s.indexOf("<think>");
+        if (b < 0) {
+          const keep = tailPrefix(s, "<think>");
+          this.carry = keep;
+          return out + s.slice(0, s.length - keep.length);
+        }
+        out += s.slice(0, b);
+        s = s.slice(b + 7);
+        this.inThink = true;
+      }
+    }
+  }
+  /** 最後に残った分（タグの途中で終わっていた文字）を出す */
+  end(): string {
+    const r = this.inThink ? "" : this.carry;
+    this.carry = "";
+    return r;
+  }
+}
+function tailPrefix(s: string, tag: string): string {
+  for (let n = Math.min(tag.length - 1, s.length); n > 0; n--) if (tag.startsWith(s.slice(s.length - n))) return s.slice(s.length - n);
+  return "";
+}
+
 export type OllamaToolCall = { function: { name: string; arguments: Record<string, unknown> | string } };
 export type OllamaMessage = {
   role: "system" | "user" | "assistant" | "tool";
@@ -37,6 +83,7 @@ export async function chatStream(opts: {
       messages: opts.messages,
       tools: opts.tools,
       stream: true,
+      ...thinkOpt(),
       options: { temperature: 0.2 },
     }),
     signal: opts.signal,
@@ -48,6 +95,7 @@ export async function chatStream(opts: {
   const decoder = new TextDecoder();
   let buf = "";
   let content = "";
+  const tf = new ThinkFilter();
   const toolCalls: OllamaToolCall[] = [];
   for (;;) {
     const { value, done } = await reader.read();
@@ -62,11 +110,19 @@ export async function chatStream(opts: {
       if (json.error) throw new Error(json.error);
       const m = json.message;
       if (m?.content) {
-        content += m.content;
-        opts.onDelta(m.content);
+        const vis = tf.push(m.content);
+        if (vis) {
+          content += vis;
+          opts.onDelta(vis);
+        }
       }
       if (m?.tool_calls) toolCalls.push(...m.tool_calls);
     }
+  }
+  const rest = tf.end();
+  if (rest) {
+    content += rest;
+    opts.onDelta(rest);
   }
   return { content, toolCalls };
 }
@@ -87,6 +143,7 @@ export async function chatJson(opts: {
         model: modelName(),
         messages: opts.messages,
         stream: false,
+        ...thinkOpt(),
         format: opts.schema,
         options: { temperature: 0 },
       }),
@@ -94,7 +151,7 @@ export async function chatJson(opts: {
     });
     if (!res.ok) return null;
     const json = (await res.json()) as { message?: { content?: string } };
-    return JSON.parse(json.message?.content ?? "");
+    return JSON.parse((json.message?.content ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").trim());
   } catch {
     return null;
   }
