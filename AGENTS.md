@@ -19,3 +19,10 @@
 - 表情画像は `python3 web/scripts/make-faces.py <kazu_head.png> <kazu_thinking.png>` で `web/public/faces/` に再生成。
 - HTMLプレビューは `BrowserPane html=` の `srcDoc`(単一ファイル向け。相対パスのアセットは読めない)。
 - モックの新トリガー: 「失敗して」「通信して」。破壊的コマンドの文字列は入れない。
+
+## 記憶（おぼえてること）
+- `server/src/memory.ts`: メモを `data/memory.json`（`KAZU_DATA` で変更可、gitignore 済み）に保存し、`agent.ts` のシステムプロンプトに差し込む。モデルの重みを変える学習ではない。
+- 「〇〇って覚えて」「覚えてること教えて」「〇〇を忘れて」「全部忘れて」は、モックでも本物でも、モデルを使わず `handleMemoryCommand` が答える。
+- 合言葉・キーらしい文字列は保存しない（`SECRET_RE`）。最大50件・300文字。
+- API: `GET/POST /api/memory`, `DELETE /api/memory/:id`。画面は `MemoryPanel.tsx`（ヘッダーの「おぼえてること」）。
+- Render の無料枠はファイルが再デプロイで消える。永続化は Oracle などの常設サーバー向け。

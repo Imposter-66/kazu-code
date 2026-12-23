@@ -9,6 +9,8 @@ import { runMock } from "./mock.js";
 import type { Emit, KazuEvent } from "./events.js";
 import { listModels, MODEL } from "./ollama.js";
 import { PathError, safeResolve, WORKSPACE } from "./tools.js";
+import { addMemory, handleMemoryCommand, listMemory, removeMemory } from "./memory.js";
+import { sleep } from "./events.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const MOCK = process.env.KAZU_MOCK === "1" || process.argv.includes("--mock");
@@ -19,7 +21,7 @@ const app = Fastify({ logger: false, bodyLimit: 2 * 1024 * 1024 });
 
 await app.register(cors, {
   origin: true,
-  methods: ["GET", "POST", "PUT", "OPTIONS"],
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowedHeaders: ["content-type", "x-kazu-token"],
 });
 
@@ -65,7 +67,18 @@ app.post("/api/chat", async (req, reply) => {
   }, HEARTBEAT_MS);
 
   try {
-    if (MOCK) await runMock({ prompt, emit, signal: abort.signal });
+    const memReply = await handleMemoryCommand(prompt);
+    if (memReply !== null) {
+      // 「覚えて」「忘れて」などはモデルを使わずに答える（速くて、0円）
+      emit({ type: "status", text: "メモを整理しています…" });
+      for (const ch of memReply) {
+        if (abort.signal.aborted) break;
+        emit({ type: "say", delta: ch });
+        await sleep(MOCK ? 30 : 8, abort.signal);
+      }
+      emit({ type: "say_end" });
+      emit({ type: "done", steps: 0 });
+    } else if (MOCK) await runMock({ prompt, emit, signal: abort.signal });
     else await runAgent({ prompt, emit, signal: abort.signal });
   } catch (e) {
     if (!abort.signal.aborted) {
@@ -76,6 +89,20 @@ app.post("/api/chat", async (req, reply) => {
     clearInterval(heartbeat);
     if (!res.writableEnded) res.end();
   }
+});
+
+app.get("/api/memory", async () => ({ ok: true, items: await listMemory() }));
+
+app.post("/api/memory", async (req, reply) => {
+  const body = (req.body ?? {}) as { text?: unknown };
+  if (typeof body.text !== "string") return reply.code(400).send({ ok: false, error: "text が必要です" });
+  const r = await addMemory(body.text);
+  return r.ok ? { ok: true, item: r.item, dup: r.dup } : reply.code(400).send(r);
+});
+
+app.delete("/api/memory/:id", async (req) => {
+  const { id } = req.params as { id: string };
+  return { ok: true, removed: await removeMemory((i) => i.id === id) };
 });
 
 app.put("/api/file", async (req, reply) => {

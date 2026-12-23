@@ -3,6 +3,7 @@
 import { clip, execTool, TOOL_DEFS } from "./tools.js";
 import { chatStream, type OllamaMessage } from "./ollama.js";
 import { estimateEditMs, sleep, type Emit } from "./events.js";
+import { memoryPrompt } from "./memory.js";
 
 const MAX_STEPS = Number(process.env.KAZU_MAX_STEPS ?? 12);
 const MAX_SAME_FAILURES = 3;
@@ -18,7 +19,7 @@ const SYSTEM_PROMPT = `あなたは「kazu」。コードを直接書き換え�
 export async function runAgent(opts: { prompt: string; emit: Emit; signal: AbortSignal }): Promise<void> {
   const { prompt, emit, signal } = opts;
   const messages: OllamaMessage[] = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: SYSTEM_PROMPT + (await memoryPrompt()) },
     { role: "user", content: prompt },
   ];
   const failures = new Map<string, number>();

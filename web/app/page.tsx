@@ -7,6 +7,7 @@ import { KazuFace, type Expr } from "@/components/Character";
 import { Desktop, useDesktop } from "@/components/Desktop";
 import { FloatingFace, type WatcherMode } from "@/components/FloatingFace";
 import { KazuMenu } from "@/components/KazuMenu";
+import { MemoryPanel } from "@/components/MemoryPanel";
 import { EditorPane } from "@/components/EditorPane";
 import { TerminalPane } from "@/components/TerminalPane";
 import { setToken, useKazu } from "@/lib/kazu";
@@ -134,6 +135,7 @@ export default function Page() {
           <span className="brand-name">kazu code</span>
         </div>
         <div className="topbar-right">
+          <MemoryPanel busy={kazu.busy} enabled={kazu.conn === "ok"} />
           {kazu.conn === "auth" ? (
             <button type="button" className={`pill ${pill.cls}`} onClick={askToken}>
               <span className="pill-dot" />
