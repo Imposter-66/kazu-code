@@ -20,12 +20,20 @@ const SYSTEM_PROMPT = `あなたは「kazu」。コードを直接書き換え�
 - 1回の依頼では、できるだけ少ない手数（5ステップ以内）で終える。
 - 終わったら何を変えたかを1〜2文で報告する。ツールが要らない質問（雑談や知識）にはツールを使わず答える。`;
 
-const NUDGE = "ツールを呼んでいません。コードや結果をチャットに書かず、read_file / write_file / run_command のツールを実際に呼んで実行してください。まず read_file で対象のファイルを読んでください。";
+const NUDGE =
+  "ツールを呼んでいません。ファイルを読む・書く・動かす作業が必要な依頼なら、文章で済ませず、read_file / write_file / run_command のツールを実際に呼んでください。ツールが要らない質問なら、そのまま答えてください。";
 const MAX_NUDGES = 2;
 
-/** ツールを呼ばずに「やったこと」を文章で済ませていそうか（コードブロック、または「保存します」など） */
+/** 「ファイルを触る作業の依頼」らしいか。質問や雑談は false */
+function isActionRequest(prompt: string): boolean {
+  if (/[\w./-]+\.(js|mjs|ts|tsx|jsx|html|css|json|py|md|txt|sh)\b/i.test(prompt)) return true; // ファイル名が出てくる
+  if (/[?？]\s*$|(教えて|とは|って何|ですか|でしょうか)[。!！\s]*$/.test(prompt)) return false;
+  return /(して|てください|ください|てみて|足す|直す|作る|書く|消す|変える)[。!！\s]*$/.test(prompt);
+}
+
+/** ツールを呼ばずに「やったこと・やること」を文章で済ませていそうか（コードブロック、「保存します」「開きます」など） */
 function looksLikeFakedWork(text: string): boolean {
-  return /```/.test(text) || /(保存|書き換え|追加|作成|修正|実行|更新)(します|する(ね|よ)|しました|したよ|しておきます)/.test(text);
+  return /```/.test(text) || /(保存|書き換え|追加|作成|修正|実行|更新|開き|読み|読む|確認し|調べ|見てみ)(します|する(ね|よ)|しました|したよ|しておきます|ます)/.test(text);
 }
 
 export async function runAgent(opts: { prompt: string; emit: Emit; signal: AbortSignal }): Promise<void> {
@@ -100,7 +108,7 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
 
     if (toolCalls.length === 0) {
       // まだ一度もツールを使っていないのに、作業したような文章だけ返してきたら、言い直させる
-      if (toolsUsed === 0 && nudges < MAX_NUDGES && looksLikeFakedWork(text)) {
+      if (toolsUsed === 0 && nudges < MAX_NUDGES && (looksLikeFakedWork(text) || isActionRequest(prompt))) {
         nudges++;
         emit({ type: "status", text: "ツールを使うように言い直しています…" });
         messages.push({ role: "user", content: NUDGE });
