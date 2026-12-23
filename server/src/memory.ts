@@ -3,11 +3,10 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { WORKSPACE } from "./tools.js";
+import { DATA_DIR } from "./config.js";
 
 export type MemoryItem = { id: string; text: string; at: string };
 
-const DATA_DIR = process.env.KAZU_DATA ?? path.resolve(WORKSPACE, "..", "data");
 const FILE = path.join(DATA_DIR, "memory.json");
 export const MAX_ITEMS = 50;
 export const MAX_CHARS = 300;

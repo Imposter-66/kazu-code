@@ -7,6 +7,7 @@ import { KazuFace, type Expr } from "@/components/Character";
 import { Desktop, useDesktop } from "@/components/Desktop";
 import { FloatingFace, type WatcherMode } from "@/components/FloatingFace";
 import { KazuMenu } from "@/components/KazuMenu";
+import { ConnectionPanel } from "@/components/ConnectionPanel";
 import { MemoryPanel } from "@/components/MemoryPanel";
 import { EditorPane } from "@/components/EditorPane";
 import { TerminalPane } from "@/components/TerminalPane";
@@ -99,7 +100,9 @@ export default function Page() {
 
   const pill =
     kazu.conn === "ok"
-      ? { cls: "pill-ok", text: kazu.health?.mode === "mock" ? "モック" : (kazu.health?.model ?? "接続中") }
+      ? kazu.health?.mode === "ollama" && kazu.health.reachable === false
+        ? { cls: "pill-warn", text: "モデルに繋がりません" }
+        : { cls: "pill-ok", text: kazu.health?.mode === "mock" ? "モック" : (kazu.health?.model ?? "接続中") }
       : kazu.conn === "auth"
         ? { cls: "pill-warn", text: "トークンが必要" }
         : kazu.conn === "offline"
@@ -141,6 +144,8 @@ export default function Page() {
               <span className="pill-dot" />
               {pill.text}
             </button>
+          ) : kazu.conn === "ok" ? (
+            <ConnectionPanel cls={pill.cls} text={pill.text} onChanged={kazu.recheck} />
           ) : (
             <span className={`pill ${pill.cls}`} title={kazu.health?.workspace}>
               <span className="pill-dot" />

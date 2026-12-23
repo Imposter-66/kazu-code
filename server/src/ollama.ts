@@ -1,7 +1,6 @@
 // Ollama クライアント（ストリーミング）。有料APIは使わず、自前サーバーのモデルに繋ぐ。
 
-export const OLLAMA_URL = (process.env.OLLAMA_URL ?? "http://127.0.0.1:11434").replace(/\/$/, "");
-export const MODEL = process.env.KAZU_MODEL ?? "qwen2.5-coder:7b";
+import { modelName, ollamaUrl } from "./config.js";
 
 export type OllamaToolCall = { function: { name: string; arguments: Record<string, unknown> | string } };
 export type OllamaMessage = {
@@ -11,14 +10,16 @@ export type OllamaMessage = {
   tool_name?: string;
 };
 
-export async function listModels(): Promise<string[]> {
+/** 接続先のモデル一覧。繋がらなければ null（空の一覧と区別する） */
+export async function listModels(url = ollamaUrl(), timeoutMs = 1500): Promise<string[] | null> {
   try {
-    const res = await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(1500) });
-    if (!res.ok) return [];
+    const res = await fetch(`${url}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
     const json = (await res.json()) as { models?: { name: string }[] };
-    return (json.models ?? []).map((m) => m.name);
+    if (!Array.isArray(json.models)) return null;
+    return json.models.map((m) => m.name);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -28,11 +29,11 @@ export async function chatStream(opts: {
   signal?: AbortSignal;
   onDelta: (text: string) => void;
 }): Promise<{ content: string; toolCalls: OllamaToolCall[] }> {
-  const res = await fetch(`${OLLAMA_URL}/api/chat`, {
+  const res = await fetch(`${ollamaUrl()}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      model: MODEL,
+      model: modelName(),
       messages: opts.messages,
       tools: opts.tools,
       stream: true,
@@ -41,7 +42,7 @@ export async function chatStream(opts: {
     signal: opts.signal,
   });
   if (!res.ok || !res.body) {
-    throw new Error(`Ollama が応答しませんでした（${res.status}）。OLLAMA_URL と KAZU_MODEL を確認してください`);
+    throw new Error(`Ollama が応答しませんでした（${res.status}）。接続先とモデル名を確認してください（画面右上のラベルから変えられます）`);
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

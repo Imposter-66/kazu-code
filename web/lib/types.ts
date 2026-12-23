@@ -12,7 +12,7 @@ export type KazuEvent =
   | { type: "error"; message: string }
   | { type: "done"; steps: number };
 
-export type Health = { ok: boolean; mode: "mock" | "ollama"; model: string; workspace: string; models: string[] };
+export type Health = { ok: boolean; mode: "mock" | "ollama"; model: string; workspace: string; models: string[]; reachable?: boolean };
 
 export type ChatItem =
   | { id: string; type: "user"; text: string }

@@ -7,13 +7,14 @@ import cors from "@fastify/cors";
 import { runAgent } from "./agent.js";
 import { runMock } from "./mock.js";
 import type { Emit, KazuEvent } from "./events.js";
-import { listModels, MODEL } from "./ollama.js";
+import { listModels } from "./ollama.js";
+import { isMock, loadConfig, modelName, ollamaUrl, parseOllamaUrl, resetConfig, source, updateConfig } from "./config.js";
 import { PathError, safeResolve, WORKSPACE } from "./tools.js";
 import { addMemory, handleMemoryCommand, listMemory, removeMemory } from "./memory.js";
 import { sleep } from "./events.js";
 
 const PORT = Number(process.env.PORT ?? 8787);
-const MOCK = process.env.KAZU_MOCK === "1" || process.argv.includes("--mock");
+await loadConfig();
 const TOKEN = process.env.KAZU_TOKEN ?? "";
 const HEARTBEAT_MS = 15_000;
 
@@ -33,13 +34,87 @@ app.addHook("onRequest", async (req, reply) => {
   }
 });
 
-app.get("/api/health", async () => ({
-  ok: true,
-  mode: MOCK ? "mock" : "ollama",
-  model: MOCK ? "モック" : MODEL,
-  workspace: WORKSPACE,
-  models: MOCK ? [] : await listModels(),
-}));
+app.get("/api/health", async () => {
+  const mock = isMock();
+  const models = mock ? [] : await listModels();
+  return {
+    ok: true,
+    mode: mock ? "mock" : "ollama",
+    model: mock ? "モック" : modelName(),
+    workspace: WORKSPACE,
+    models: models ?? [],
+    reachable: mock ? true : models !== null,
+  };
+});
+
+// ---- モデルの接続先を、画面から変える ----
+const isLoopback = (ip: string) => ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+/** 合言葉がないサーバーでは、手元（同じマシン）からしか変えさせない */
+function mayChangeConfig(req: import("fastify").FastifyRequest) {
+  return TOKEN !== "" || isLoopback(req.ip);
+}
+/** 秘密の URL が画面や画像に丸ごと映らないよう、先頭だけ見せる */
+function maskUrl(u: string): string {
+  try {
+    const x = new URL(u);
+    const h = x.hostname;
+    if (h === "localhost" || h === "127.0.0.1") return x.host;
+    const [first, ...rest] = h.split(".");
+    return `${first.slice(0, 6)}…${rest.length ? "." + rest.join(".") : ""}`;
+  } catch {
+    return "";
+  }
+}
+async function connectionInfo() {
+  const mock = isMock();
+  const models = await listModels(ollamaUrl(), 3000);
+  return { ok: true, mock, source: source(), host: maskUrl(ollamaUrl()), model: modelName(), models: models ?? [], reachable: models !== null };
+}
+
+app.get("/api/connection", async () => connectionInfo());
+
+app.put("/api/connection", async (req, reply) => {
+  if (!mayChangeConfig(req)) return reply.code(403).send({ ok: false, error: "合言葉（KAZU_TOKEN）がないサーバーでは、ここから変えられません" });
+  const body = (req.body ?? {}) as { url?: unknown; model?: unknown; mock?: unknown };
+  const patch: { url?: string; model?: string; mock?: boolean } = {};
+  if (body.url !== undefined) {
+    if (typeof body.url !== "string") return reply.code(400).send({ ok: false, error: "url は文字列で指定してください" });
+    const p = parseOllamaUrl(body.url);
+    if (!p.ok) return reply.code(400).send({ ok: false, error: p.error });
+    const models = await listModels(p.url, 6000);
+    if (models === null) {
+      return reply.code(400).send({ ok: false, error: "その URL に繋がりません。Kaggle のノートブックが動いたままか、URL が合っているか確認してください" });
+    }
+    patch.url = p.url;
+    if (body.model === undefined && !models.includes(modelName())) {
+      if (models.length === 0) return reply.code(400).send({ ok: false, error: "繋がりましたが、モデルが入っていません" });
+      patch.model = models[0]; // いまのモデル名が無いときは、先方にあるものを使う
+    }
+  }
+  if (body.model !== undefined) {
+    if (typeof body.model !== "string" || !body.model.trim() || body.model.length > 100) {
+      return reply.code(400).send({ ok: false, error: "モデル名が正しくありません" });
+    }
+    const models = await listModels(patch.url ?? ollamaUrl(), 6000);
+    if (models === null) return reply.code(400).send({ ok: false, error: "接続先に繋がらないので、モデル名を確かめられません" });
+    if (!models.includes(body.model.trim())) {
+      return reply.code(400).send({ ok: false, error: `そのモデルは入っていません（入っているもの: ${models.join(", ") || "なし"}）` });
+    }
+    patch.model = body.model.trim();
+  }
+  if (body.mock !== undefined) {
+    if (typeof body.mock !== "boolean") return reply.code(400).send({ ok: false, error: "mock は true / false で指定してください" });
+    patch.mock = body.mock;
+  }
+  await updateConfig(patch);
+  return connectionInfo();
+});
+
+app.delete("/api/connection", async (req, reply) => {
+  if (!mayChangeConfig(req)) return reply.code(403).send({ ok: false, error: "合言葉（KAZU_TOKEN）がないサーバーでは、ここから変えられません" });
+  await resetConfig();
+  return connectionInfo();
+});
 
 app.post("/api/chat", async (req, reply) => {
   const body = (req.body ?? {}) as { prompt?: unknown };
@@ -74,11 +149,11 @@ app.post("/api/chat", async (req, reply) => {
       for (const ch of memReply) {
         if (abort.signal.aborted) break;
         emit({ type: "say", delta: ch });
-        await sleep(MOCK ? 30 : 8, abort.signal);
+        await sleep(isMock() ? 30 : 8, abort.signal);
       }
       emit({ type: "say_end" });
       emit({ type: "done", steps: 0 });
-    } else if (MOCK) await runMock({ prompt, emit, signal: abort.signal });
+    } else if (isMock()) await runMock({ prompt, emit, signal: abort.signal });
     else await runAgent({ prompt, emit, signal: abort.signal });
   } catch (e) {
     if (!abort.signal.aborted) {
@@ -150,4 +225,4 @@ app.get("/preview/", async (_req, reply) => sendPreview("index.html", reply));
 app.get("/preview/*", async (req, reply) => sendPreview((req.params as { "*": string })["*"] || "index.html", reply));
 
 await app.listen({ port: PORT, host: "0.0.0.0" });
-console.log(`kazu server: http://localhost:${PORT}  (mode: ${MOCK ? "mock" : "ollama"}, workspace: ${WORKSPACE})`);
+console.log(`kazu server: http://localhost:${PORT}  (mode: ${isMock() ? "mock" : "ollama"}, workspace: ${WORKSPACE})`);

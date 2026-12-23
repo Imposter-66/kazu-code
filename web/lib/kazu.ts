@@ -82,6 +82,7 @@ export function useKazu(desk: DesktopApi) {
   const busy = streaming || pending > 0;
 
   // ---- 接続状態 ----
+  const recheckRef = useRef<() => void>(() => {});
   useEffect(() => {
     let alive = true;
     const check = async () => {
@@ -96,6 +97,7 @@ export function useKazu(desk: DesktopApi) {
         if (alive) setConn("offline");
       }
     };
+    recheckRef.current = () => void check();
     check();
     const t = setInterval(check, 8000);
     return () => {
@@ -383,6 +385,7 @@ export function useKazu(desk: DesktopApi) {
     busy,
     queue,
     health,
+    recheck: () => recheckRef.current(),
     mood,
     conn,
     files,

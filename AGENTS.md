@@ -26,3 +26,9 @@
 - 合言葉・キーらしい文字列は保存しない（`SECRET_RE`）。最大50件・300文字。
 - API: `GET/POST /api/memory`, `DELETE /api/memory/:id`。画面は `MemoryPanel.tsx`（ヘッダーの「おぼえてること」）。
 - Render の無料枠はファイルが再デプロイで消える。永続化は Oracle などの常設サーバー向け。
+
+## 接続先を画面から切り替える
+- `server/src/config.ts`: モック/本物・Ollama の URL・モデル名を実行中に変えられる。環境変数が初期値で、画面で変えた分は `data/connection.json` が優先。`KAZU_MOCK` などの環境変数を直接読まず、`isMock()` `ollamaUrl()` `modelName()` を使うこと。
+- API: `GET/PUT/DELETE /api/connection`。URL は繋がるか確かめてから保存。`169.254.*` や `*.internal` は拒否。手元以外への http も拒否。
+- `KAZU_TOKEN` がないサーバーでは、手元(loopback)以外からの変更は 403。
+- 画面: ヘッダーのラベルを押すと `ConnectionPanel`。URL は先頭だけ伏せて表示（スクリーンショットに秘密の URL が映らないように）。

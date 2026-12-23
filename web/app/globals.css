@@ -347,3 +347,9 @@ button.pill:hover { border-color: var(--accent); }
 .mem-add input { flex: 1; min-width: 0; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
 .mem-add button { font-size: 12px; padding: 6px 10px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
 .mem-add button:disabled { opacity: 0.45; cursor: default; }
+.conn-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); margin-top: 8px; }
+.conn-row select { flex: 1; min-width: 0; font-size: 13px; padding: 5px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.conn-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.conn-actions button { font-size: 12px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
+.conn-actions button:hover:not(:disabled) { border-color: var(--accent); }
+.conn-actions button:disabled { opacity: 0.5; cursor: default; }
