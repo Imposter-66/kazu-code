@@ -91,7 +91,12 @@ async function searchCode(args: { query: string }): Promise<ToolResult> {
 
 async function writeFile(args: { path: string; content: string }): Promise<ToolResult> {
   const abs = safeResolve(args.path);
-  const content = String(args.content ?? "");
+  if (typeof args.content !== "string" || args.content.trim() === "") {
+    // 小さいモデルが、中身を空にして書き込もうとする事故を防ぐ（既存のファイルが消えてしまう）
+    const msg = "content が空です。何も書き込みませんでした。ファイルの全文を content に入れてもう一度呼んでください";
+    return { ok: false, summary: msg, output: msg };
+  }
+  const content = args.content;
   let before = "";
   try {
     before = await fs.readFile(abs, "utf8");

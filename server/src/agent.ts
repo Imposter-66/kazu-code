@@ -46,14 +46,18 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
   let steps = 0;
   let toolsUsed = 0;
   let nudges = 0;
+  let firstText = ""; // 最初の返事（言い直しても駄目だったときに見せる）
 
   while (steps < MAX_STEPS) {
     if (signal.aborted) return;
     steps++;
     emit({ type: "status", text: "考えています…" });
 
+    // ファイルを触る依頼で、まだツールを使っていないうちは、返事を画面に流さず溜める。
+    // （ツールを呼ばない返事や、言い直しへの「了解しました」を、画面に出さないため）
+    const holdAll = toolsUsed === 0 && isActionRequest(prompt);
     let said = false;
-    let held: string | null = null; // ツール呼び出しの文章かもしれない間は、画面に流さず溜める
+    let held: string | null = holdAll ? "" : null;
     let head = "";
     let result;
     try {
@@ -70,7 +74,7 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
             head += t;
             if (!head.trim()) return; // 空白だけの間は様子を見る
             if (maybeToolText(head)) {
-              held = head;
+              held = head; // ツール呼び出しの文章かもしれない
               return;
             }
             t = head;
@@ -90,25 +94,43 @@ export async function runAgent(opts: { prompt: string; emit: Emit; signal: Abort
     // Ollama がツール呼び出しと認識しなかった場合、文章の中から拾う
     let toolCalls = result.toolCalls;
     let text = result.content;
+    let fromText = false;
     if (toolCalls.length === 0) {
       const x = extractToolCalls(text, TOOL_NAMES);
       if (x) {
         toolCalls = x.calls;
         text = x.rest;
-        if (held !== null) held = x.rest ? x.rest : null; // 拾えた分は画面に出さない
+        fromText = true;
+        // 結果を見ないまま、手順を全部まとめて実行しない。最初の1つだけ実行して、続きはモデルに考え直させる
+        if (toolCalls.length > 1) toolCalls = toolCalls.slice(0, 1);
       }
     }
-    if (held) {
-      said = true;
-      emit({ type: "say", delta: held });
+
+    const willNudge =
+      toolCalls.length === 0 && toolsUsed === 0 && nudges < MAX_NUDGES && (looksLikeFakedWork(text) || isActionRequest(prompt));
+
+    if (held !== null) {
+      // 溜めていた返事を、出すか捨てるか決める
+      let show = "";
+      if (toolCalls.length > 0) show = fromText ? "" : text; // 文章から拾ったときの手順の説明は出さない
+      else if (!willNudge && !holdAll) show = text; // 非作業の依頼で、ツール呼び出しの文章に見えただけの返事
+      if (toolCalls.length === 0 && !willNudge && holdAll) {
+        // 言い直しても、ツールを使えなかった
+        show = (firstText || text).trim();
+        show += `${show ? "\n\n" : ""}（ツールを使った作業にはなりませんでした。ファイル名と、してほしいことを具体的に書くと動きやすいです）`;
+      }
+      if (toolCalls.length === 0 && willNudge && !firstText) firstText = text;
+      if (show) {
+        said = true;
+        emit({ type: "say", delta: show });
+      }
     }
     if (said) emit({ type: "say_end" });
 
     messages.push({ role: "assistant", content: text, tool_calls: toolCalls });
 
     if (toolCalls.length === 0) {
-      // まだ一度もツールを使っていないのに、作業したような文章だけ返してきたら、言い直させる
-      if (toolsUsed === 0 && nudges < MAX_NUDGES && (looksLikeFakedWork(text) || isActionRequest(prompt))) {
+      if (willNudge) {
         nudges++;
         emit({ type: "status", text: "ツールを使うように言い直しています…" });
         messages.push({ role: "user", content: NUDGE });
