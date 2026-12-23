@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { authHeaders } from "@/lib/kazu";
 
-type Info = { mock: boolean; source: "env" | "saved"; host: string; model: string; models: string[]; reachable: boolean };
+type Info = { mock: boolean; net: boolean; source: "env" | "saved"; host: string; model: string; models: string[]; reachable: boolean };
 
 /** 右上のラベル。押すと、モデルの接続先（Kaggle などの一時 URL）を画面から切り替えられる */
 export function ConnectionPanel({ cls, text, onChanged }: { cls: string; text: string; onChanged: () => void }) {
@@ -135,6 +135,25 @@ export function ConnectionPanel({ cls, text, onChanged }: { cls: string; text: s
               初期設定に戻す
             </button>
           </div>
+          {info && (
+            <div className="conn-net">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={info.net}
+                  disabled={work}
+                  onChange={(e) => {
+                    const want = e.target.checked; // 非同期のあとで読むと、画面の状態に引きずられるので、先に取っておく
+                    void call("PUT", { net: want }).then((ok) => ok && setMsg({ ok: true, text: want ? "ネットを使えるようにしました" : "ネットを止めました" }));
+                  }}
+                />
+                ネットを使う（ページを読む・ファイルのダウンロード・パッケージのインストール）
+              </label>
+              <p className="mem-note" style={{ margin: "4px 0 0" }}>
+                オンにすると、kazu が外のページを読み、npm のパッケージを入れられます。サーバーの内側のアドレスには繋がりません。
+              </p>
+            </div>
+          )}
           {msg && <p className={msg.ok ? "mem-note" : "mem-err"}>{msg.text}</p>}
           <p className="mem-note">URL は知っている人なら誰でもモデルを使えます。人に見せないでください。</p>
         </div>

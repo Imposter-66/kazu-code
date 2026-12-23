@@ -3,7 +3,7 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { WORKSPACE } from "./tools.js";
+import { WORKSPACE } from "./workspace.js";
 
 export const DATA_DIR = process.env.KAZU_DATA ?? path.resolve(WORKSPACE, "..", "data");
 const FILE = path.join(DATA_DIR, "connection.json");
@@ -12,14 +12,17 @@ const ENV = {
   mock: process.env.KAZU_MOCK === "1" || process.argv.includes("--mock"),
   url: (process.env.OLLAMA_URL ?? "http://127.0.0.1:11434").replace(/\/$/, ""),
   model: process.env.KAZU_MODEL ?? "qwen2.5-coder:7b",
+  net: process.env.KAZU_NET === "1",
 };
 
-type Saved = { mock?: boolean; url?: string; model?: string };
+type Saved = { mock?: boolean; url?: string; model?: string; net?: boolean };
 let saved: Saved = {};
 
 export const isMock = () => saved.mock ?? ENV.mock;
 export const ollamaUrl = () => saved.url ?? ENV.url;
 export const modelName = () => saved.model ?? ENV.model;
+/** ネットを使う道具（ページを読む・ダウンロード・パッケージのインストール）を使えるか */
+export const netEnabled = () => saved.net ?? ENV.net;
 export const source = (): "env" | "saved" => (Object.keys(saved).length ? "saved" : "env");
 
 export async function loadConfig() {
@@ -29,6 +32,7 @@ export async function loadConfig() {
       ...(typeof j.mock === "boolean" ? { mock: j.mock } : {}),
       ...(typeof j.url === "string" ? { url: j.url } : {}),
       ...(typeof j.model === "string" ? { model: j.model } : {}),
+      ...(typeof j.net === "boolean" ? { net: j.net } : {}),
     };
   } catch {
     saved = {};

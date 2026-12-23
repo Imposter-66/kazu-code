@@ -86,13 +86,16 @@ export default function Page() {
         case "terminal":
           return <TerminalPane jobs={kazu.termJobs} busy={kazu.busy} onJobDone={kazu.finishTerm} />;
         case "browser":
+          if (win.id === "page") {
+            return <BrowserPane nonce={win.nonce ?? 1} html={kazu.page?.html ?? ""} label={kazu.page?.url} tap={false} />;
+          }
           if (win.id.startsWith("pv:")) {
             return <BrowserPane nonce={win.nonce ?? 1} html={kazu.files[win.file ?? ""] ?? ""} label={win.file} tap={false} />;
           }
           return <BrowserPane nonce={win.nonce ?? 1} />;
       }
     },
-    [desk.wins.length, kazu.editJobs, kazu.files, kazu.busy, kazu.termJobs, kazu.finishEdit, kazu.finishTerm, kazu.updateFile, theme],
+    [desk.wins.length, kazu.editJobs, kazu.files, kazu.page, kazu.busy, kazu.termJobs, kazu.finishEdit, kazu.finishTerm, kazu.updateFile, theme],
   );
 
   const pill =

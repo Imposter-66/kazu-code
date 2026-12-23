@@ -5,6 +5,7 @@ import type { DesktopApi } from "@/components/Desktop";
 import type { Expr } from "@/components/Character";
 import { menu } from "./menu";
 import { buildHistory } from "./history";
+import { readerHtml } from "./reader";
 import type { ChatItem, EditJob, Health, KazuEvent, TermJob } from "./types";
 
 const TOKEN_KEY = "kazu-token";
@@ -54,6 +55,7 @@ export function useKazu(desk: DesktopApi) {
   const [health, setHealth] = useState<Health | null>(null);
   const [conn, setConn] = useState<"checking" | "ok" | "offline" | "auth">("checking");
   const [files, setFiles] = useState<Record<string, string>>({});
+  const [page, setPage] = useState<{ url: string; html: string } | null>(null); // kazu が読んだ外部ページ
   const [editJobs, setEditJobs] = useState<EditJob[]>([]);
   const [termJobs, setTermJobs] = useState<TermJob[]>([]);
   const [mood, setMood] = useState<Expr | null>(null); // 失敗・ブロックのときだけ、表情が変わる
@@ -228,6 +230,19 @@ export function useKazu(desk: DesktopApi) {
           d.open({ id: "term", kind: "terminal", title: "コマンドプロンプト", auto: true });
           break;
         }
+        case "page": {
+          setPage({ url: ev.url, html: readerHtml(ev.url, ev.title, ev.text) });
+          if (!hasWin("browser")) await menu.pick("browser");
+          d.open({ id: "page", kind: "browser", title: "ブラウザ", auto: true });
+          if (browserTimer.current) clearTimeout(browserTimer.current);
+          else inc();
+          browserTimer.current = setTimeout(() => {
+            browserTimer.current = null;
+            deskRef.current.closeAuto("page");
+            dec();
+          }, AUTO_CLOSE.browser);
+          break;
+        }
         case "browser": {
           if (!hasWin("browser")) await menu.pick("browser");
           d.open({ id: "browser", kind: "browser", title: "ブラウザ", auto: true });
@@ -392,6 +407,7 @@ export function useKazu(desk: DesktopApi) {
     busy,
     queue,
     health,
+    page,
     recheck: () => recheckRef.current(),
     mood,
     conn,

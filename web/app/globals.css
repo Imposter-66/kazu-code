@@ -353,3 +353,6 @@ button.pill:hover { border-color: var(--accent); }
 .conn-actions button { font-size: 12px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; }
 .conn-actions button:hover:not(:disabled) { border-color: var(--accent); }
 .conn-actions button:disabled { opacity: 0.5; cursor: default; }
+.conn-net { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; }
+.conn-net label { display: flex; gap: 6px; align-items: flex-start; line-height: 1.5; cursor: pointer; }
+.conn-net input { margin-top: 3px; }

@@ -9,6 +9,7 @@ export type KazuEvent =
   | { type: "edit"; file: string; before: string; after: string }
   | { type: "run"; cmd: string; ok: boolean; output: string }
   | { type: "browser"; url: string }
+  | { type: "page"; url: string; title: string; text: string }
   | { type: "error"; message: string }
   | { type: "done"; steps: number };
 

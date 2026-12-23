@@ -8,7 +8,7 @@ import { runAgent } from "./agent.js";
 import { runMock } from "./mock.js";
 import type { Emit, KazuEvent } from "./events.js";
 import { listModels } from "./ollama.js";
-import { isMock, loadConfig, modelName, ollamaUrl, parseOllamaUrl, resetConfig, source, updateConfig } from "./config.js";
+import { isMock, loadConfig, modelName, netEnabled, ollamaUrl, parseOllamaUrl, resetConfig, source, updateConfig } from "./config.js";
 import { PathError, safeResolve, WORKSPACE } from "./tools.js";
 import { addMemory, handleMemoryCommand, listMemory, removeMemory } from "./memory.js";
 import { sleep } from "./events.js";
@@ -82,15 +82,15 @@ function maskUrl(u: string): string {
 async function connectionInfo() {
   const mock = isMock();
   const models = await listModels(ollamaUrl(), 3000);
-  return { ok: true, mock, source: source(), host: maskUrl(ollamaUrl()), model: modelName(), models: models ?? [], reachable: models !== null };
+  return { ok: true, mock, net: netEnabled(), source: source(), host: maskUrl(ollamaUrl()), model: modelName(), models: models ?? [], reachable: models !== null };
 }
 
 app.get("/api/connection", async () => connectionInfo());
 
 app.put("/api/connection", async (req, reply) => {
   if (!mayChangeConfig(req)) return reply.code(403).send({ ok: false, error: "合言葉（KAZU_TOKEN）がないサーバーでは、ここから変えられません" });
-  const body = (req.body ?? {}) as { url?: unknown; model?: unknown; mock?: unknown };
-  const patch: { url?: string; model?: string; mock?: boolean } = {};
+  const body = (req.body ?? {}) as { url?: unknown; model?: unknown; mock?: unknown; net?: unknown };
+  const patch: { url?: string; model?: string; mock?: boolean; net?: boolean } = {};
   if (body.url !== undefined) {
     if (typeof body.url !== "string") return reply.code(400).send({ ok: false, error: "url は文字列で指定してください" });
     const p = parseOllamaUrl(body.url);
@@ -119,6 +119,10 @@ app.put("/api/connection", async (req, reply) => {
   if (body.mock !== undefined) {
     if (typeof body.mock !== "boolean") return reply.code(400).send({ ok: false, error: "mock は true / false で指定してください" });
     patch.mock = body.mock;
+  }
+  if (body.net !== undefined) {
+    if (typeof body.net !== "boolean") return reply.code(400).send({ ok: false, error: "net は true / false で指定してください" });
+    patch.net = body.net;
   }
   await updateConfig(patch);
   return connectionInfo();

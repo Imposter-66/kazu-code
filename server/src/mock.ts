@@ -268,12 +268,32 @@ async function scriptBlocked(c: Ctx) {
   await say(c, "これは安全のために実行しないよ。");
 }
 
+// ページを読む台本（ネットには出ない。画面の演出の確認用）
+async function scriptWeb(c: Ctx) {
+  c.emit({ type: "status", text: "考えています…" });
+  await sleep(500, c.signal);
+  await say(c, "ネットのページを読んでみるね。");
+  const id = `m${++c.n}`;
+  c.emit({ type: "tool_start", id, name: "fetch_url", args: { url: "https://example.com/" } });
+  c.emit({ type: "status", text: "ページを読んでいます…" });
+  await sleep(900, c.signal);
+  c.emit({ type: "tool_end", id, ok: true, summary: "ページを読む example.com — 142 文字" });
+  c.emit({
+    type: "page",
+    url: "https://example.com/",
+    title: "Example Domain",
+    text: "Example Domain\nThis domain is for use in illustrative examples in documents.\nYou may use this domain in literature without prior coordination or asking for permission.",
+  });
+  await sleep(5200, c.signal);
+  await say(c, "読めたよ。これは説明用の例のページだって。");
+}
+
 async function scriptHelp(c: Ctx) {
   c.emit({ type: "status", text: "考えています…" });
   await sleep(400, c.signal);
   await say(
     c,
-    "いまはモックモードだよ（モデルなしで動く台本）。下のボタンから「挨拶を日本語にして」「TODOアプリを作って」「2つ同時に動かして」を試してみてね。表情を見たいときは「失敗して」「通信して」も試せるよ。",
+    "いまはモックモードだよ（モデルなしで動く台本）。下のボタンから「挨拶を日本語にして」「TODOアプリを作って」「2つ同時に動かして」を試してみてね。表情を見たいときは「失敗して」「通信して」、ネットのページを読む様子は「ページを読んで」も試せるよ。",
   );
 }
 
@@ -290,6 +310,9 @@ export async function runMock(opts: { prompt: string; emit: Emit; signal: AbortS
     steps = 3;
   } else if (/失敗|エラー/.test(p)) {
     await scriptFail(c);
+    steps = 1;
+  } else if (/ページ|ネット|ウェブ|web/.test(p)) {
+    await scriptWeb(c);
     steps = 1;
   } else if (/通信|curl/.test(p)) {
     await scriptBlocked(c);
