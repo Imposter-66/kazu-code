@@ -70,3 +70,32 @@ export async function chatStream(opts: {
   }
   return { content, toolCalls };
 }
+
+/** 答えの形（JSON スキーマ）を決めて、1回で答えさせる。分類や「次の操作の選択」に使う。失敗したら null */
+export async function chatJson(opts: {
+  messages: OllamaMessage[];
+  schema: object;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}): Promise<unknown | null> {
+  try {
+    const signals = [AbortSignal.timeout(opts.timeoutMs ?? 20_000), ...(opts.signal ? [opts.signal] : [])];
+    const res = await fetch(`${ollamaUrl()}/api/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: modelName(),
+        messages: opts.messages,
+        stream: false,
+        format: opts.schema,
+        options: { temperature: 0 },
+      }),
+      signal: AbortSignal.any(signals),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { message?: { content?: string } };
+    return JSON.parse(json.message?.content ?? "");
+  } catch {
+    return null;
+  }
+}

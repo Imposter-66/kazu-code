@@ -5,6 +5,7 @@ import { chatStream, type OllamaMessage } from "./ollama.js";
 import { estimateEditMs, sleep, type Emit } from "./events.js";
 import { memoryPrompt } from "./memory.js";
 import { extractToolCalls, maybeToolText } from "./toolparse.js";
+import { decide, forceToolStep } from "./decide.js";
 
 const TOOL_NAMES = new Set<string>(TOOL_DEFS.map((t) => (t as { function: { name: string } }).function.name));
 
@@ -21,11 +22,7 @@ const SYSTEM_PROMPT = `あなたは「kazu」。コードを直接書き換え�
 - 会話の履歴にある「（行った操作: …）」は、過去の記録。自分の返事にそういう記録を書かない。履歴のファイルの中身は古いかもしれないので、書き換える前に必ず read_file で読み直す。
 - 終わったら何を変えたかを1〜2文で報告する。ツールが要らない質問（雑談や知識）にはツールを使わず答える。`;
 
-const NUDGE =
-  "ツールを呼んでいません。ファイルを読む・書く・動かす作業が必要な依頼なら、文章で済ませず、read_file / write_file / run_command のツールを実際に呼んでください。ツールが要らない質問なら、そのまま答えてください。";
-const MAX_NUDGES = 2;
-
-/** 「ファイルを触る作業の依頼」らしいか。質問や雑談は false */
+/** 言葉の条件による簡易判定。モデルに判断させられなかったときの代わり */
 export function isActionRequest(prompt: string): boolean {
   const p = prompt.trim();
   if (/[\w./-]+\.(js|mjs|ts|tsx|jsx|html|css|json|py|md|txt|sh)\b/i.test(p)) return true; // ファイル名が出てくる
@@ -54,8 +51,16 @@ export async function runAgent(opts: {
   const failures = new Map<string, number>();
   let steps = 0;
   let toolsUsed = 0;
-  let nudges = 0;
-  let firstText = ""; // 最初の返事（言い直しても駄目だったときに見せる）
+  let wrote = 0; // write_file が成功した回数
+  let forced = 0; // ツールを使わなかったとき、次の操作を選ばせた回数
+  const MAX_FORCED = 3;
+
+  // ツールが要る依頼かどうかは、モデル自身に判断させる（繋がらないときだけ言葉の条件で代用）
+  emit({ type: "status", text: "依頼の中身を確かめています…" });
+  const guess = isActionRequest(prompt);
+  const decision = await decide(prompt, history, { needsTools: guess, willModify: guess, by: "fallback" }, signal);
+  if (signal.aborted) return;
+  const needs = decision.needsTools;
 
   while (steps < MAX_STEPS) {
     if (signal.aborted) return;
@@ -64,7 +69,10 @@ export async function runAgent(opts: {
 
     // ファイルを触る依頼で、まだツールを使っていないうちは、返事を画面に流さず溜める。
     // （ツールを呼ばない返事や、言い直しへの「了解しました」を、画面に出さないため）
-    const holdAll = toolsUsed === 0 && isActionRequest(prompt);
+    // 読んだあとに、書き換えずにコードだけチャットに貼ってくる型もあるので、書き換えが必要な依頼ではそこも溜める
+    const holdFirst = toolsUsed === 0 && needs;
+    const holdWrite = toolsUsed > 0 && needs && decision.willModify && wrote === 0 && forced < MAX_FORCED;
+    const holdAll = holdFirst || holdWrite;
     let said = false;
     let held: string | null = holdAll ? "" : null;
     let head = "";
@@ -115,20 +123,31 @@ export async function runAgent(opts: {
       }
     }
 
-    const willNudge =
-      toolCalls.length === 0 && toolsUsed === 0 && nudges < MAX_NUDGES && (looksLikeFakedWork(text) || isActionRequest(prompt));
+    // ツールが要る依頼なのに文章で済ませたら、次の操作を JSON で選ばせて、ツールを確実に呼ぶ
+    if (toolCalls.length === 0 && needs && forced < MAX_FORCED) {
+      const phase = toolsUsed === 0 ? "first" : decision.willModify && wrote === 0 && looksLikeFakedWork(text) ? "write" : null;
+      if (phase) {
+        emit({ type: "status", text: "使う道具を選んでいます…" });
+        forced++;
+        const f = await forceToolStep([...messages, { role: "assistant", content: text }], phase, signal);
+        if (signal.aborted) return;
+        if (f) {
+          toolCalls = [f];
+          fromText = true; // 文章の説明は出さない
+          text = "";
+        }
+      }
+    }
 
     if (held !== null) {
       // 溜めていた返事を、出すか捨てるか決める
       let show = "";
       if (toolCalls.length > 0) show = fromText ? "" : text; // 文章から拾ったときの手順の説明は出さない
-      else if (!willNudge && !holdAll) show = text; // 非作業の依頼で、ツール呼び出しの文章に見えただけの返事
-      if (toolCalls.length === 0 && !willNudge && holdAll) {
-        // 言い直しても、ツールを使えなかった
-        show = (firstText || text).trim();
+      else if (holdFirst) {
+        // 道具が要るはずなのに、使えなかった
+        show = text.trim();
         show += `${show ? "\n\n" : ""}（ツールを使った作業にはなりませんでした。ファイル名と、してほしいことを具体的に書くと動きやすいです）`;
-      }
-      if (toolCalls.length === 0 && willNudge && !firstText) firstText = text;
+      } else show = text; // 作業ではない依頼で、ツール呼び出しの文章に見えただけの返事
       if (show) {
         said = true;
         emit({ type: "say", delta: show });
@@ -139,12 +158,6 @@ export async function runAgent(opts: {
     messages.push({ role: "assistant", content: text, tool_calls: toolCalls });
 
     if (toolCalls.length === 0) {
-      if (willNudge) {
-        nudges++;
-        emit({ type: "status", text: "ツールを使うように言い直しています…" });
-        messages.push({ role: "user", content: NUDGE });
-        continue;
-      }
       emit({ type: "done", steps });
       return;
     }
@@ -168,6 +181,7 @@ export async function runAgent(opts: {
       emit({ type: "status", text: statusFor(name) });
       const res = await execTool(name, args);
       emit({ type: "tool_end", id, ok: res.ok, summary: res.summary });
+      if (res.ok && name === "write_file") wrote++;
       if (res.edit) {
         emit({ type: "edit", ...res.edit });
         // 画面の書き込みアニメに歩調を合わせる（上限 30 秒）
