@@ -1,8 +1,8 @@
 // エージェントループ: モデル → ツール呼び出し → 結果をモデルへ、を繰り返す。
 
-import { clip, execTool, TOOL_DEFS, activeToolDefs } from "./tools.js";
-import { netEnabled } from "./config.js";
-import { chatStream, noThink, type Stats, type OllamaMessage } from "./ollama.js";
+import { clip, execTool, peekFile, TOOL_DEFS, activeToolDefs } from "./tools.js";
+import { isMock, netEnabled } from "./config.js";
+import { chatStream, FenceFilter, noThink, type Stats, type OllamaMessage } from "./ollama.js";
 import { estimateEditMs, sleep, type Emit } from "./events.js";
 import { memoryPrompt } from "./memory.js";
 import { extractToolCalls, maybeToolText } from "./toolparse.js";
@@ -195,6 +195,7 @@ export async function runAgent(opts: {
     }
     if (said) emit({ type: "say_end" });
 
+    const ctxMessages = [...messages]; // このツール呼び出しを出す前までの会話（ライブ書き込みで使う）
     messages.push({ role: "assistant", content: text, tool_calls: toolCalls });
 
     if (toolCalls.length === 0) {
@@ -219,11 +220,22 @@ export async function runAgent(opts: {
       const id = `t${steps}-${name}-${Math.random().toString(36).slice(2, 7)}`;
       emit({ type: "tool_start", id, name, args: shrinkArgs(args) });
       emit({ type: "status", text: statusFor(name) });
+      // write_file は、中身が付いていなければ、モデルが書く文字をそのままエディタへ流す
+      let live = false;
+      if (name === "write_file" && !isMock() && typeof args.path === "string" && args.path && !String(args.content ?? "").trim()) {
+        const w = await streamWrite(String(args.path), ctxMessages, emit, signal, (st) => all.push(st));
+        if (signal.aborted) return;
+        if (w !== null) {
+          args = { ...args, content: w.content };
+          live = true;
+        }
+      }
       const res = await execTool(name, args);
+      if (live) emit({ type: "edit_end", file: String(args.path), ok: res.ok, after: res.edit?.after ?? "" });
       emit({ type: "tool_end", id, ok: res.ok, summary: res.summary });
       if (res.page) emit({ type: "page", ...res.page });
       if (res.ok && name === "write_file") wrote++;
-      if (res.edit) {
+      if (res.edit && !live) {
         emit({ type: "edit", ...res.edit });
         // 画面の書き込みアニメに歩調を合わせる（上限 30 秒）
         if (process.env.KAZU_PACE !== "0") await sleep(Math.min(estimateEditMs(res.edit.before, res.edit.after), 30_000), signal);
@@ -252,6 +264,50 @@ export async function runAgent(opts: {
   });
   emit({ type: "say_end" });
   emit({ type: "done", steps, perf: perfText() });
+}
+
+/**
+ * ファイルの全文を、普通の文章としてモデルに書かせ、1 文字ずつ edit_delta で流す。
+ * （tool call の引数として一度に作らせると、画面には書き終わってからしか出せない）
+ */
+async function streamWrite(
+  file: string,
+  ctx: OllamaMessage[],
+  emit: Emit,
+  signal: AbortSignal,
+  onStats: (s: Stats) => void,
+): Promise<{ content: string } | null> {
+  const before = await peekFile(file);
+  emit({ type: "status", text: "書いています…" });
+  emit({ type: "edit_begin", file, before });
+  const fence = new FenceFilter();
+  let content = "";
+  const push = (t: string) => {
+    if (!t) return;
+    content += t;
+    emit({ type: "edit_delta", file, text: t });
+  };
+  try {
+    const r = await chatStream({
+      messages: [
+        ...ctx,
+        {
+          role: "user",
+          content: `${file} の全文だけを出力してください。説明・前置き・コードフェンス（\`\`\`）は付けず、ファイルの中身そのものだけを書いてください。既存のファイルを直すときは、直した後の全文を書いてください。${noThink()}`,
+        },
+      ],
+      tools: [],
+      signal,
+      onDelta: (t) => push(fence.push(t)),
+    });
+    push(fence.end());
+    onStats(r.stats);
+  } catch (e) {
+    if (signal.aborted) return null;
+    emit({ type: "edit_end", file, ok: false, after: before }); // 書けなかった。エディタは元の中身へ戻す
+    return null;
+  }
+  return { content };
 }
 
 function shrinkArgs(args: Record<string, unknown>) {

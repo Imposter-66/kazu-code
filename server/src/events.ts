@@ -7,6 +7,9 @@ export type KazuEvent =
   | { type: "tool_start"; id: string; name: string; args: Record<string, unknown> }
   | { type: "tool_end"; id: string; ok: boolean; summary: string }
   | { type: "edit"; file: string; before: string; after: string }
+  | { type: "edit_begin"; file: string; before: string } // 生成しながらエディタへ書く（ライブ書き込み）
+  | { type: "edit_delta"; file: string; text: string }
+  | { type: "edit_end"; file: string; ok: boolean; after: string }
   | { type: "run"; cmd: string; ok: boolean; output: string }
   | { type: "browser"; url: string }
   | { type: "page"; url: string; title: string; text: string }

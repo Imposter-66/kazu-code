@@ -6,6 +6,7 @@ import type { Expr } from "@/components/Character";
 import { menu } from "./menu";
 import { buildHistory } from "./history";
 import { readerHtml } from "./reader";
+import { liveEnd, livePush, liveReset } from "./live";
 import type { ChatItem, EditJob, Health, KazuEvent, TermJob } from "./types";
 
 const TOKEN_KEY = "kazu-token";
@@ -219,6 +220,27 @@ export function useKazu(desk: DesktopApi) {
           d.open({ id: `ed:${ev.file}`, kind: "editor", title: ev.file, auto: true, file: ev.file });
           break;
         }
+        case "edit_begin": {
+          // エディタを開いて、これから流れてくる文字を、そのまま書いていく
+          const job: EditJob = { id: uid("e"), file: ev.file, before: ev.before, after: "", live: true };
+          const next = [...editJobsRef.current, job];
+          editJobsRef.current = next;
+          setEditJobs(next);
+          inc();
+          cancelClose(`ed:${ev.file}`);
+          if (!hasWin(`ed:${ev.file}`)) await menu.pick("editor");
+          d.open({ id: `ed:${ev.file}`, kind: "editor", title: ev.file, auto: true, file: ev.file });
+          break;
+        }
+        case "edit_delta":
+          break; // 文字は届いた時点で live に積んである（メニュー待ちで詰まらせないため）
+        case "edit_end": {
+          if (ev.ok) {
+            setFiles((f) => ({ ...f, [ev.file]: ev.after }));
+            filesRef.current = { ...filesRef.current, [ev.file]: ev.after };
+          }
+          break;
+        }
         case "run": {
           if (!ev.ok && ev.output.includes("安全のため")) feel("surprised"); // 危険なコマンドを止めた
           const job: TermJob = { id: uid("r"), cmd: ev.cmd, ok: ev.ok, output: ev.output };
@@ -302,6 +324,10 @@ export function useKazu(desk: DesktopApi) {
               if (!line.startsWith("data:")) continue; // ": ping"（ハートビート）は無視
               try {
                 const ev = JSON.parse(line.slice(5).trim()) as KazuEvent;
+                // ライブ書き込みの文字は、順番待ちの列を通さず、すぐエディタへ渡す
+                if (ev.type === "edit_begin") liveReset(ev.file);
+                else if (ev.type === "edit_delta") livePush(ev.file, ev.text);
+                else if (ev.type === "edit_end") liveEnd(ev.file, ev.ok, ev.after);
                 chain.current = chain.current.then(() => handle(ev)).catch(() => {});
               } catch {
                 /* 壊れた行は読み飛ばす */

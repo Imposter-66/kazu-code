@@ -90,6 +90,15 @@ async function searchCode(args: { query: string }): Promise<ToolResult> {
   return { ok: true, summary: `${hits.length} 件`, output: hits.join("\n") || "見つかりませんでした" };
 }
 
+/** 書き込み前の中身（なければ空）。ライブ書き込みの「書き換え前」に使う */
+export async function peekFile(p: string): Promise<string> {
+  try {
+    return await fs.readFile(safeResolve(p), "utf8");
+  } catch {
+    return "";
+  }
+}
+
 async function writeFile(args: { path: string; content: string }): Promise<ToolResult> {
   const abs = safeResolve(args.path);
   if (typeof args.content !== "string" || args.content.trim() === "") {
@@ -336,11 +345,12 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "write_file",
-      description: "ファイル全体を書き込む（一部ではなく全文を渡す）。",
+      description:
+        "ファイル全体を書き込む。path だけ渡せば、続けてファイルの全文を、エディタに直接書く（content は付けなくてよい）。",
       parameters: {
         type: "object",
-        properties: { path: { type: "string" }, content: { type: "string", description: "ファイルの全文" } },
-        required: ["path", "content"],
+        properties: { path: { type: "string" } },
+        required: ["path"],
       },
     },
   },

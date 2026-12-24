@@ -6,6 +6,7 @@ import type { BeforeMount, OnMount } from "@monaco-editor/react";
 import { hands } from "@/lib/hands";
 import { menu } from "@/lib/menu";
 import { DONE_MS, ERASE_MS, ERASE_STEP, WALK_MS, makeEditPlan } from "@/lib/diff";
+import { liveOf, liveReset } from "@/lib/live";
 import type { EditJob, HandState } from "@/lib/types";
 import type { Resolved } from "@/lib/theme";
 
@@ -160,8 +161,94 @@ export function EditorPane({
     }
   }, []);
 
+  /** 生成されている最中の文字を、届いたそばから書く。書き終わりの合図で閉じる */
+  const runLive = useCallback(
+    async (job: EditJob, cancelled: () => boolean) => {
+      const ed = editorRef.current;
+      const monaco = monacoRef.current;
+      const model = ed?.getModel();
+      if (!ed || !monaco || !model) return false;
+      animating.current = true;
+      const s = liveOf(job.file);
+      let wrote = "";
+      try {
+        ed.updateOptions({ readOnly: true });
+        model.setEOL(monaco.editor.EndOfLineSequence.LF);
+        model.setValue(job.before);
+        setPhase("walk");
+        placeHands(1);
+        // 書き換えなら、まず消しゴムで消す（全部）。新しいファイルなら、そのまま鉛筆
+        if (job.before.length > 0) {
+          await menu.pick("eraser", { anchor: menuAnchor, cancelled });
+          if (cancelled() || model.isDisposed()) return false;
+          setPhase("erase");
+          let n = model.getValueLength();
+          while (n > 0) {
+            if (cancelled() || model.isDisposed()) return false;
+            const from = Math.max(0, n - ERASE_STEP * 4);
+            const a = model.getPositionAt(from);
+            const b = model.getPositionAt(n);
+            model.applyEdits([{ range: new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column), text: "" }]);
+            n = from;
+            placeHands(a.lineNumber, a.column);
+            await sleep(ERASE_MS);
+            if (n < 4000 && s.queue.length === 0 && s.ended) break;
+          }
+          model.setValue("");
+        }
+        await menu.pick("pencil", { anchor: menuAnchor, cancelled });
+        if (cancelled() || model.isDisposed()) return false;
+        setPhase("write");
+        for (;;) {
+          if (cancelled() || model.isDisposed()) return false;
+          const chunk = s.queue.shift();
+          if (chunk === undefined) {
+            if (s.ended) break;
+            await new Promise<void>((r) => {
+              s.wake = r;
+              setTimeout(r, 400);
+            });
+            s.wake = null;
+            continue;
+          }
+          // 一度にまとめて届いても、少しずつ打つ（届くのが遅いときは、そのまま）
+          const step = s.queue.length > 20 ? 12 : s.queue.length > 5 ? 4 : 2;
+          for (let i = 0; i < chunk.length; i += step) {
+            if (cancelled() || model.isDisposed()) return false;
+            const piece = chunk.slice(i, i + step);
+            const end = model.getPositionAt(model.getValueLength());
+            model.applyEdits([{ range: new monaco.Range(end.lineNumber, end.column, end.lineNumber, end.column), text: piece }]);
+            wrote += piece;
+            const q = model.getPositionAt(model.getValueLength());
+            placeHands(q.lineNumber, q.column);
+            await sleep(s.queue.length > 5 ? 4 : 14);
+          }
+        }
+        model.setValue(s.ok ? s.after || wrote : job.before); // 書けなかったときは元に戻す
+        setPhase("done");
+        await sleep(DONE_MS);
+        return !cancelled();
+      } catch {
+        return false;
+      } finally {
+        animating.current = false;
+        try {
+          if (!model.isDisposed()) ed.updateOptions({ readOnly: false });
+        } catch {
+          /* disposed */
+        }
+      }
+    },
+    [placeHands, menuAnchor],
+  );
+
   const runJob = useCallback(
     async (job: EditJob, cancelled: () => boolean) => {
+      if (job.live) {
+        const ok = await runLive(job, cancelled);
+        if (ok) liveReset(job.file);
+        return ok;
+      }
       const ed = editorRef.current;
       const monaco = monacoRef.current;
       const model = ed?.getModel();
@@ -232,7 +319,7 @@ export function EditorPane({
         }
       }
     },
-    [placeHands, menuAnchor],
+    [placeHands, menuAnchor, runLive],
   );
 
   // 先頭の仕事を実行する。StrictMode で effect が 2 回走っても、打ち切られたら最初からやり直す

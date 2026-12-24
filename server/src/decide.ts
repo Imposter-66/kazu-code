@@ -44,12 +44,12 @@ const TOOLS_WRITE = ["write_file", "run_command", "none"];
 
 const FIRST_PROMPT = `ユーザーの依頼を進めるために、次にやる操作を1つだけ選んで、JSON で答えてください。
 - 既存のファイルを変更・確認する依頼なら、まず read_file でそのファイルを読む（どのファイルか分からなければ list_dir か search_code）。
-- 新しいファイルを作る依頼なら write_file（content にファイルの全文）。
+- 新しいファイルを作る依頼なら write_file（path だけ。中身はこのあと別の手順で書く）。
 - コマンドを動かす依頼なら run_command。
 - 道具が本当に要らないときだけ、tool を none にする。`;
 
 const WRITE_PROMPT = `ここまでの作業を踏まえて、次にやる操作を1つだけ選んで、JSON で答えてください。
-- ファイルを書き換える必要があるなら write_file（path と、ファイルの全文を content に）。
+- ファイルを書き換える必要があるなら write_file（path だけ。中身はこのあと別の手順で書く）。
 - 動かして確かめるなら run_command。
 - もう終わっているなら none。`;
 
@@ -65,7 +65,6 @@ export async function forceToolStep(
     properties: {
       tool: { type: "string", enum: phase === "first" ? TOOLS_FIRST : TOOLS_WRITE },
       path: { type: "string" },
-      content: { type: "string" },
       command: { type: "string" },
       query: { type: "string" },
     },
@@ -76,8 +75,8 @@ export async function forceToolStep(
     schema,
     signal,
     onStats,
-    timeoutMs: 90_000, // ファイルの全文を書かせることがあるので長め
-  })) as { tool?: string; path?: string; content?: string; command?: string; query?: string } | null;
+    timeoutMs: 30_000,
+  })) as { tool?: string; path?: string; command?: string; query?: string } | null;
   if (!r || typeof r.tool !== "string" || r.tool === "none") return null;
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   switch (r.tool) {
@@ -88,9 +87,7 @@ export async function forceToolStep(
     case "search_code":
       return str(r.query) ? { function: { name: "search_code", arguments: { query: str(r.query) } } } : null;
     case "write_file":
-      return str(r.path) && str(r.content).trim()
-        ? { function: { name: "write_file", arguments: { path: str(r.path), content: str(r.content) } } }
-        : null;
+      return str(r.path) ? { function: { name: "write_file", arguments: { path: str(r.path) } } } : null;
     case "run_command":
       return str(r.command) ? { function: { name: "run_command", arguments: { command: str(r.command) } } } : null;
     default:

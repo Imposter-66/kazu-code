@@ -181,3 +181,42 @@ export async function chatJson(opts: {
     return null;
   }
 }
+
+/** 文章の先頭と末尾の ``` （コードフェンス）を、流しながら取り除く */
+export class FenceFilter {
+  private started = false;
+  private head = "";
+  private held = "";
+  push(t: string): string {
+    if (!this.started) {
+      this.head += t;
+      if (this.head.length < 3 && "```".startsWith(this.head)) return "";
+      if (this.head.startsWith("```")) {
+        const nl = this.head.indexOf("\n");
+        if (nl < 0) return "";
+        this.started = true;
+        t = this.head.slice(nl + 1);
+      } else {
+        this.started = true;
+        t = this.head;
+      }
+    }
+    this.held += t;
+    let out = "";
+    const nl = this.held.lastIndexOf("\n");
+    if (nl >= 0) {
+      out = this.held.slice(0, nl + 1);
+      this.held = this.held.slice(nl + 1);
+    }
+    if (this.held && !this.held.startsWith("`")) {
+      out += this.held;
+      this.held = "";
+    }
+    return out;
+  }
+  end(): string {
+    const rest = this.started ? this.held : this.head;
+    this.held = "";
+    return /^```\s*$/.test(rest) ? "" : rest;
+  }
+}
