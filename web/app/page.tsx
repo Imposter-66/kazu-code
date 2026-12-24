@@ -173,6 +173,7 @@ export default function Page() {
           items={kazu.items}
           files={kazu.files}
           status={kazu.status}
+          perf={kazu.perf}
           busy={kazu.busy}
           queued={kazu.queue.length}
           onSend={kazu.send}

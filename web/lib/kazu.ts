@@ -55,6 +55,7 @@ export function useKazu(desk: DesktopApi) {
   const [health, setHealth] = useState<Health | null>(null);
   const [conn, setConn] = useState<"checking" | "ok" | "offline" | "auth">("checking");
   const [files, setFiles] = useState<Record<string, string>>({});
+  const [perf, setPerf] = useState(""); // 前回の時間の内訳
   const [page, setPage] = useState<{ url: string; html: string } | null>(null); // kazu が読んだ外部ページ
   const [editJobs, setEditJobs] = useState<EditJob[]>([]);
   const [termJobs, setTermJobs] = useState<TermJob[]>([]);
@@ -260,6 +261,7 @@ export function useKazu(desk: DesktopApi) {
           setItems((a) => [...a, { id: uid("s"), type: "system", text: ev.message, tone: "error" }]);
           break;
         case "done":
+          setPerf(ev.perf ?? "");
           break;
       }
     },
@@ -407,6 +409,7 @@ export function useKazu(desk: DesktopApi) {
     busy,
     queue,
     health,
+    perf,
     page,
     recheck: () => recheckRef.current(),
     mood,

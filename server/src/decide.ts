@@ -1,7 +1,7 @@
 // 「ツールを使うべきか」をモデル自身に判断させる。言葉の条件（正規表現）では見分けきれないため。
 // 使うべきなのに文章で済ませてしまったときは、次の操作を JSON で選ばせて、ツールを確実に呼ぶ。
 
-import { chatJson, type OllamaMessage, type OllamaToolCall } from "./ollama.js";
+import { chatJson, noThink, type OllamaMessage, type OllamaToolCall, type Stats } from "./ollama.js";
 
 export type Decision = { needsTools: boolean; willModify: boolean; by: "model" | "fallback" };
 
@@ -22,16 +22,17 @@ export async function decide(
   history: { role: string; content: string }[],
   fallback: Decision,
   signal?: AbortSignal,
+  onStats?: (s: Stats) => void,
 ): Promise<Decision> {
   const recent = history
     .slice(-4)
     .map((m) => `${m.role === "user" ? "ユーザー" : "kazu"}: ${m.content.slice(0, 300)}`)
     .join("\n");
   const messages: OllamaMessage[] = [
-    { role: "system", content: DECIDE_SYSTEM },
+    { role: "system", content: DECIDE_SYSTEM + noThink() },
     { role: "user", content: `${recent ? `これまでの会話:\n${recent}\n\n` : ""}今回の依頼: ${prompt}` },
   ];
-  const r = (await chatJson({ messages, schema: DECIDE_SCHEMA, signal, timeoutMs: 15_000 })) as
+  const r = (await chatJson({ messages, schema: DECIDE_SCHEMA, signal, timeoutMs: 15_000, onStats })) as
     | { needs_tools?: unknown; will_modify?: unknown }
     | null;
   if (!r || typeof r.needs_tools !== "boolean") return fallback;
@@ -57,6 +58,7 @@ export async function forceToolStep(
   messages: OllamaMessage[],
   phase: "first" | "write",
   signal?: AbortSignal,
+  onStats?: (s: Stats) => void,
 ): Promise<OllamaToolCall | null> {
   const schema = {
     type: "object",
@@ -70,9 +72,10 @@ export async function forceToolStep(
     required: ["tool"],
   };
   const r = (await chatJson({
-    messages: [...messages, { role: "user", content: phase === "first" ? FIRST_PROMPT : WRITE_PROMPT }],
+    messages: [...messages, { role: "user", content: (phase === "first" ? FIRST_PROMPT : WRITE_PROMPT) + noThink() }],
     schema,
     signal,
+    onStats,
     timeoutMs: 90_000, // ファイルの全文を書かせることがあるので長め
   })) as { tool?: string; path?: string; content?: string; command?: string; query?: string } | null;
   if (!r || typeof r.tool !== "string" || r.tool === "none") return null;

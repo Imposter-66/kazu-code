@@ -10,6 +10,7 @@ export function ChatPane({
   items,
   files,
   status,
+  perf,
   busy,
   queued,
   onSend,
@@ -19,6 +20,7 @@ export function ChatPane({
   items: ChatItem[];
   files: Record<string, string>;
   status: string;
+  perf?: string;
   busy: boolean;
   queued: number;
   onSend: (text: string) => void;
@@ -122,6 +124,7 @@ export function ChatPane({
             <span className={`dot ${busy ? "dot-busy" : "dot-idle"}`} />
             <span>{statusText}</span>
             {queued > 0 && <span className="queued">待ち {queued} 件</span>}
+            {!busy && perf && <span className="perf" title="前回の依頼で、時間がどこにかかったか">前回: {perf}</span>}
           </div>
           <div className="composer">
             <textarea

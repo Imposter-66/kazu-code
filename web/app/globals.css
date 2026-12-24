@@ -356,3 +356,4 @@ button.pill:hover { border-color: var(--accent); }
 .conn-net { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; }
 .conn-net label { display: flex; gap: 6px; align-items: flex-start; line-height: 1.5; cursor: pointer; }
 .conn-net input { margin-top: 3px; }
+.perf { margin-left: 8px; color: var(--text-dim); font-size: 11px; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

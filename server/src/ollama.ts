@@ -5,9 +5,25 @@ import { modelName, ollamaUrl } from "./config.js";
 /** 「考える過程」を出すタイプのモデル。速く、素直に答えさせるため think を切る */
 const THINKERS = /^(qwen3|deepseek-r1|gpt-oss)|thinking/i;
 const thinkOpt = () => (THINKERS.test(modelName()) ? { think: false } : {});
+/** qwen3 の「考えない」合図（/no_think）。think: false が効かない古い Ollama でも、これで考える過程を省ける */
+export const noThink = () => (THINKERS.test(modelName()) ? " /no_think" : "");
+/** 使い終わってもモデルをメモリに置いておく時間（既定の5分だと、少し間が空くたびに読み込み直しになる） */
+const KEEP_ALIVE = "60m";
+
+export type Stats = { loadMs: number; promptTokens: number; promptMs: number; evalTokens: number; evalMs: number; thinkChars: number };
+const ms = (ns: unknown) => (typeof ns === "number" ? ns / 1e6 : 0);
+const statsOf = (j: Record<string, unknown>, thinkChars = 0): Stats => ({
+  loadMs: ms(j.load_duration),
+  promptTokens: typeof j.prompt_eval_count === "number" ? j.prompt_eval_count : 0,
+  promptMs: ms(j.prompt_eval_duration),
+  evalTokens: typeof j.eval_count === "number" ? j.eval_count : 0,
+  evalMs: ms(j.eval_duration),
+  thinkChars,
+});
 
 /** ストリームから <think>…</think> を取り除く。タグが chunk の境目で割れても大丈夫なように、末尾の「タグの途中かも」は持ち越す */
 export class ThinkFilter {
+  hiddenChars = 0; // 取り除いた「考える過程」の文字数（時間の内訳を見るため）
   private inThink = false;
   private carry = "";
   push(chunk: string): string {
@@ -21,6 +37,7 @@ export class ThinkFilter {
           this.carry = tailPrefix(s, "</think>");
           return out;
         }
+        this.hiddenChars += e;
         s = s.slice(e + 8);
         this.inThink = false;
       } else {
@@ -74,7 +91,7 @@ export async function chatStream(opts: {
   tools: readonly unknown[];
   signal?: AbortSignal;
   onDelta: (text: string) => void;
-}): Promise<{ content: string; toolCalls: OllamaToolCall[] }> {
+}): Promise<{ content: string; toolCalls: OllamaToolCall[]; stats: Stats }> {
   const res = await fetch(`${ollamaUrl()}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -83,6 +100,7 @@ export async function chatStream(opts: {
       messages: opts.messages,
       tools: opts.tools,
       stream: true,
+      keep_alive: KEEP_ALIVE,
       ...thinkOpt(),
       options: { temperature: 0.2 },
     }),
@@ -97,6 +115,8 @@ export async function chatStream(opts: {
   let content = "";
   const tf = new ThinkFilter();
   const toolCalls: OllamaToolCall[] = [];
+  let thinkChars = 0;
+  let final: Record<string, unknown> = {};
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -106,9 +126,11 @@ export async function chatStream(opts: {
       const line = buf.slice(0, nl).trim();
       buf = buf.slice(nl + 1);
       if (!line) continue;
-      const json = JSON.parse(line) as { message?: OllamaMessage; error?: string };
+      const json = JSON.parse(line) as { message?: OllamaMessage & { thinking?: string }; error?: string; done?: boolean };
       if (json.error) throw new Error(json.error);
+      if (json.done) final = json as Record<string, unknown>;
       const m = json.message;
+      if (m?.thinking) thinkChars += m.thinking.length;
       if (m?.content) {
         const vis = tf.push(m.content);
         if (vis) {
@@ -124,7 +146,7 @@ export async function chatStream(opts: {
     content += rest;
     opts.onDelta(rest);
   }
-  return { content, toolCalls };
+  return { content, toolCalls, stats: statsOf(final, thinkChars + (tf.hiddenChars ?? 0)) };
 }
 
 /** 答えの形（JSON スキーマ）を決めて、1回で答えさせる。分類や「次の操作の選択」に使う。失敗したら null */
@@ -133,6 +155,7 @@ export async function chatJson(opts: {
   schema: object;
   signal?: AbortSignal;
   timeoutMs?: number;
+  onStats?: (s: Stats) => void;
 }): Promise<unknown | null> {
   try {
     const signals = [AbortSignal.timeout(opts.timeoutMs ?? 20_000), ...(opts.signal ? [opts.signal] : [])];
@@ -143,6 +166,7 @@ export async function chatJson(opts: {
         model: modelName(),
         messages: opts.messages,
         stream: false,
+        keep_alive: KEEP_ALIVE,
         ...thinkOpt(),
         format: opts.schema,
         options: { temperature: 0 },
@@ -150,7 +174,8 @@ export async function chatJson(opts: {
       signal: AbortSignal.any(signals),
     });
     if (!res.ok) return null;
-    const json = (await res.json()) as { message?: { content?: string } };
+    const json = (await res.json()) as { message?: { content?: string; thinking?: string } };
+    opts.onStats?.(statsOf(json as Record<string, unknown>, json.message?.thinking?.length ?? 0));
     return JSON.parse((json.message?.content ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").trim());
   } catch {
     return null;

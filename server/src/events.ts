@@ -11,7 +11,7 @@ export type KazuEvent =
   | { type: "browser"; url: string }
   | { type: "page"; url: string; title: string; text: string }
   | { type: "error"; message: string }
-  | { type: "done"; steps: number };
+  | { type: "done"; steps: number; perf?: string };
 
 export type Emit = (ev: KazuEvent) => void;
 
