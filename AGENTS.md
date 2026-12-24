@@ -75,3 +75,4 @@
 - 本物のモデルでは、`write_file` は path だけを呼ばせ、中身は `agent.ts` の `streamWrite` が「全文だけ出力して」と普通の文章として生成させ、`edit_begin` / `edit_delta` / `edit_end` で流す（`FenceFilter` が ``` を除く）。content 付きで呼ばれたとき・モックは従来の `edit` イベント（書き終わってからアニメ）。
 - 画面側は `web/lib/live.ts` に文字を積み（`kazu.ts` の読み取りループで、順番待ちの列を通さず直接）、`EditorPane.runLive` が取り出して打つ。メニュー選択の待ち時間中も生成は進むので、最初は少し追いつくように速く打つ。
 - 追加で 1 回モデルを呼ぶが、長いコードの JSON エスケープ事故がなくなる。本物のモデルでの品質は未確認（偽 Ollama でのみ検証）。
+- ブラウザ窓の「全画面」ボタンは Fullscreen API（.browser 要素）。iframe を動かさないので再読み込みされない。

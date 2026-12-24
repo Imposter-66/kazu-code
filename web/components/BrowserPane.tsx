@@ -22,6 +22,23 @@ export function BrowserPane({
 }) {
   const [hand, setHand] = useState<HandState>(tap ? "walk" : "hidden");
   const viewRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [full, setFull] = useState(false);
+
+  // 全画面（ブラウザの全画面表示）。iframe は動かさないので、作り直されない。Esc でも戻れる
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === rootRef.current);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+  const toggleFull = useCallback(() => {
+    try {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void rootRef.current?.requestFullscreen();
+    } catch {
+      /* 全画面にできない環境 */
+    }
+  }, []);
 
   // ファイルのプレビューは、入力が落ち着いてから更新する（1文字ごとに作り直さない）
   const [shown, setShown] = useState(html ?? "");
@@ -57,10 +74,19 @@ export function BrowserPane({
   useEffect(() => () => hands.release("browser"), []);
 
   return (
-    <div className="browser">
+    <div className={`browser${full ? " is-full" : ""}`} ref={rootRef}>
       <div className="browser-bar">
         <span className="browser-dot" />
         <span className="browser-url">{label ?? "localhost / preview"}</span>
+        <button
+          type="button"
+          className="browser-full"
+          onClick={toggleFull}
+          onPointerDown={(e) => e.stopPropagation()}
+          title={full ? "全画面をやめる（Esc）" : "全画面で見る"}
+        >
+          {full ? "全画面をやめる" : "全画面"}
+        </button>
       </div>
       <div className="browser-view" ref={viewRef}>
         {html === undefined ? (
