@@ -79,7 +79,7 @@ export function TerminalPane({
   }, []);
   useEffect(() => {
     if (!head || hand === "hidden") hands.release("term");
-    else hands.claim({ id: "term", state: hand, tool: "pencil", getPos });
+    else hands.claim({ id: "term", state: hand, tool: "none", getPos });
   }, [head, hand, getPos]);
   useEffect(() => () => hands.release("term"), []);
 

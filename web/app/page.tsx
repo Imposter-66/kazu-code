@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrowserPane } from "@/components/BrowserPane";
 import { ChatPane } from "@/components/ChatPane";
 import { KazuFace, type Expr } from "@/components/Character";
@@ -12,7 +12,8 @@ import { ChatHistory } from "@/components/ChatHistory";
 import { MemoryPanel } from "@/components/MemoryPanel";
 import { EditorPane } from "@/components/EditorPane";
 import { TerminalPane } from "@/components/TerminalPane";
-import { setToken, useKazu } from "@/lib/kazu";
+import { hands } from "@/lib/hands";
+import { setToken, useKazu, type ViewApi } from "@/lib/kazu";
 import { applyPref, readPref, useResolvedTheme, watchSystemTheme, type ThemePref } from "@/lib/theme";
 import type { WinState } from "@/lib/types";
 
@@ -24,7 +25,56 @@ const THEMES: { id: ThemePref; label: string }[] = [
 
 export default function Page() {
   const desk = useDesktop();
-  const kazu = useKazu(desk);
+  const [view, setView] = useState<"chat" | "desktop">("chat");
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  const autoDesk = useRef(false); // kazu が自分で移ったときだけ、終わったら戻る
+  const switchRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const viewApi = useMemo<ViewApi>(() => {
+    /** 手が切り替えスイッチをタップして、移る */
+    const kazuSwitch = async (to: "chat" | "desktop") => {
+      if (viewNow.current === to) return;
+      const el = () => switchRefs.current[to];
+      const getPos = () => {
+        const r = el()?.getBoundingClientRect();
+        return r ? { x: r.left + r.width / 2 - 8, y: r.top + r.height / 2 - 6 } : null;
+      };
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      hands.claim({ id: "switch", state: "walk", tool: "none", getPos });
+      await wait(600);
+      hands.claim({ id: "switch", state: "write", tool: "none", getPos });
+      await wait(300);
+      setView(to);
+      viewNow.current = to;
+      await wait(250);
+      hands.release("switch");
+    };
+    return {
+      toDesktop: async () => {
+        if (viewNow.current === "desktop") return;
+        autoDesk.current = true;
+        await kazuSwitch("desktop");
+      },
+      toChat: async () => {
+        autoDesk.current = false;
+        await kazuSwitch("chat");
+      },
+      showDesktop: () => {
+        autoDesk.current = false;
+        viewNow.current = "desktop";
+        setView("desktop");
+      },
+    };
+  }, []);
+  const kazu = useKazu(desk, viewApi);
+
+  // 作業が終わって、窓もぜんぶ閉じたら、kazu はチャットへ戻る（自分で移ったときだけ）
+  useEffect(() => {
+    if (view === "desktop" && autoDesk.current && !kazu.busy && desk.wins.length === 0) {
+      const t = setTimeout(() => void viewApi.toChat(), 500);
+      return () => clearTimeout(t);
+    }
+  }, [view, kazu.busy, desk.wins.length, viewApi]);
   const theme = useResolvedTheme();
   const [pref, setPref] = useState<ThemePref>("system");
 
@@ -138,6 +188,31 @@ export default function Page() {
           <KazuFace size={22} />
           <span className="brand-name">kazu code</span>
         </div>
+        <div className="seg view-seg" role="group" aria-label="表示の切り替え">
+          {(
+            [
+              ["chat", "チャット"],
+              ["desktop", "デスクトップ"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              ref={(el) => {
+                switchRefs.current[id] = el;
+              }}
+              className={view === id ? "on" : ""}
+              aria-pressed={view === id}
+              onClick={() => {
+                autoDesk.current = false;
+                viewNow.current = id;
+                setView(id);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="topbar-right">
           <ChatHistory
             chats={kazu.chats}
@@ -177,7 +252,7 @@ export default function Page() {
         </div>
       </header>
 
-      <main className="stage">
+      <main className="stage" data-view={view}>
         <ChatPane
           items={kazu.items}
           files={kazu.files}
@@ -192,7 +267,7 @@ export default function Page() {
         <Desktop
           desk={desk}
           busy={kazu.busy}
-          hidden={speaking}
+          hidden={view === "chat"}
           renderBody={renderBody}
           renderHeadExtra={(w) =>
             w.kind === "editor" && /\.html?$/i.test(w.file ?? "") ? (

@@ -12,7 +12,9 @@ export type KazuEvent =
   | { type: "edit_end"; file: string; ok: boolean; after: string }
   | { type: "run"; cmd: string; ok: boolean; output: string }
   | { type: "browser"; url: string }
-  | { type: "page"; url: string; title: string; text: string }
+  | { type: "page"; url: string; title: string; text: string; html?: string }
+  | { type: "search"; query: string; engine: string; hits: { title: string; url: string; snippet: string }[] }
+  | { type: "saved"; file: string; bytes: number }
   | { type: "error"; message: string }
   | { type: "done"; steps: number; perf?: string };
 

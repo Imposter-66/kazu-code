@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { authHeaders } from "@/lib/kazu";
 
 export function countLines(content: string): number {
   if (content.length === 0) return 0;
@@ -44,9 +45,12 @@ export function FileCard({
   content,
   onOpen,
   onPreview,
+  remoteBytes,
 }: {
   path: string;
   content: string;
+  /** ダウンロードして保存したファイル（バイト数）。中身は画面に持たず、押したときにサーバーから取る */
+  remoteBytes?: number;
   onOpen: (path: string) => void;
   onPreview?: (path: string) => void;
 }) {
@@ -61,6 +65,25 @@ export function FileCard({
     setCopied(v);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied("idle"), 1600);
+  };
+
+  const [dlErr, setDlErr] = useState(false);
+  const downloadRemote = async () => {
+    setDlErr(false);
+    try {
+      const r = await fetch(`/api/raw?path=${encodeURIComponent(path)}`, { headers: authHeaders() });
+      if (!r.ok) throw new Error(String(r.status));
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setDlErr(true);
+    }
   };
 
   const download = () => {
@@ -83,10 +106,23 @@ export function FileCard({
       <div className="file-info">
         <div className="file-name">{name}</div>
         <div className="file-meta">
-          {path} ・ <span data-testid="lines">{lines}</span>行 ・ <span data-testid="bytes">{bytes}</span>バイト
+          {remoteBytes !== undefined ? (
+            <>
+              {path} ・ ダウンロード済み ・ {remoteBytes < 1024 ? `${remoteBytes}バイト` : `${Math.max(1, Math.round(remoteBytes / 1024))} KB`}
+              {dlErr && " ・ 取り出せませんでした"}
+            </>
+          ) : (
+            <>
+              {path} ・ <span data-testid="lines">{lines}</span>行 ・ <span data-testid="bytes">{bytes}</span>バイト
+            </>
+          )}
         </div>
       </div>
       <div className="file-actions">
+        {remoteBytes !== undefined ? (
+          <button type="button" onClick={downloadRemote}>ダウンロード</button>
+        ) : (
+          <>
         <button type="button" onClick={() => onOpen(path)}>コード</button>
         {onPreview && /\.html?$/i.test(path) && (
           <button type="button" onClick={() => onPreview(path)}>プレビュー</button>
@@ -98,6 +134,8 @@ export function FileCard({
           {copied === "ok" ? "コピーしました" : copied === "ng" ? "コピーできません" : "コピー"}
         </button>
         <button type="button" onClick={download}>ダウンロード</button>
+          </>
+        )}
       </div>
     </div>
   );

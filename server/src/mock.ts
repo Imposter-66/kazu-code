@@ -283,9 +283,32 @@ async function scriptWeb(c: Ctx) {
     url: "https://example.com/",
     title: "Example Domain",
     text: "Example Domain\nThis domain is for use in illustrative examples in documents.\nYou may use this domain in literature without prior coordination or asking for permission.",
+    // 本物と同じように、CSS と JS が効いた見た目で出る（モックの例）
+    html: `<!doctype html><html><head><title>Example Domain</title><meta charset="utf-8"><style>body{background:#eee;font-family:system-ui,sans-serif}div{width:600px;margin:5em auto;padding:2em;background:#fdfdff;border-radius:.5em;box-shadow:2px 3px 7px 2px rgba(0,0,0,.02)}a:link,a:visited{color:#38488f;text-decoration:none}</style></head><body><div><h1>Example Domain</h1><p>This domain is for use in illustrative examples in documents. You may use this domain in literature without prior coordination or asking for permission.</p><p><a href="https://www.iana.org/domains/example">More information...</a></p><p id="js" style="color:#999;font-size:12px"></p></div><script>document.getElementById("js").textContent="JavaScript も動いています";</script></body></html>`,
   });
   await sleep(5200, c.signal);
-  await say(c, "読めたよ。これは説明用の例のページだって。");
+  await say(c, "読めたよ。これは説明用の例のページだって。次はキーワードで検索してみる。");
+  const sid = `m${++c.n}`;
+  c.emit({ type: "tool_start", id: sid, name: "web_search", args: { query: "日本一高い山" } });
+  c.emit({ type: "status", text: "検索しています…" });
+  await sleep(800, c.signal);
+  c.emit({ type: "tool_end", id: sid, ok: true, summary: "「日本一高い山」を検索 — 2 件（モック）" });
+  c.emit({
+    type: "search",
+    query: "日本一高い山",
+    engine: "モック",
+    hits: [
+      { title: "富士山 - Wikipedia", url: "https://ja.wikipedia.org/wiki/富士山", snippet: "富士山は、静岡県と山梨県にまたがる活火山。標高3,776m、日本最高峰。" },
+      { title: "日本の山の標高ランキング", url: "https://example.com/mountains", snippet: "1位 富士山、2位 北岳、3位 奥穂高岳…（モックの例です）" },
+    ],
+  });
+  await sleep(4000, c.signal);
+  await say(c, "富士山（3,776m）が日本一高い山だよ。");
+  const did = `m${++c.n}`;
+  c.emit({ type: "tool_start", id: did, name: "download_file", args: { url: "https://example.com/logo.png", path: "assets/logo.png" } });
+  await sleep(600, c.signal);
+  c.emit({ type: "tool_end", id: did, ok: true, summary: "assets/logo.png に保存しました（モック）" });
+  c.emit({ type: "saved", file: "assets/logo.png", bytes: 2048 });
 }
 
 async function scriptHelp(c: Ctx) {

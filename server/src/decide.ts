@@ -1,6 +1,7 @@
 // 「ツールを使うべきか」をモデル自身に判断させる。言葉の条件（正規表現）では見分けきれないため。
 // 使うべきなのに文章で済ませてしまったときは、次の操作を JSON で選ばせて、ツールを確実に呼ぶ。
 
+import { netEnabled } from "./config.js";
 import { chatJson, noThink, type OllamaMessage, type OllamaToolCall, type Stats } from "./ollama.js";
 
 export type Decision = { needsTools: boolean; willModify: boolean; by: "model" | "fallback" };
@@ -46,6 +47,7 @@ const FIRST_PROMPT = `ユーザーの依頼を進めるために、次にやる�
 - 既存のファイルを変更・確認する依頼なら、まず read_file でそのファイルを読む（どのファイルか分からなければ list_dir か search_code）。
 - 新しいファイルを作る依頼なら write_file（path だけ。中身はこのあと別の手順で書く）。
 - コマンドを動かす依頼なら run_command。
+- ネットで調べる依頼なら web_search（query に検索する言葉）。URL が分かっているなら fetch_url（url）。
 - 道具が本当に要らないときだけ、tool を none にする。`;
 
 const WRITE_PROMPT = `ここまでの作業を踏まえて、次にやる操作を1つだけ選んで、JSON で答えてください。
@@ -63,7 +65,11 @@ export async function forceToolStep(
   const schema = {
     type: "object",
     properties: {
-      tool: { type: "string", enum: phase === "first" ? TOOLS_FIRST : TOOLS_WRITE },
+      tool: {
+        type: "string",
+        enum: [...(phase === "first" ? TOOLS_FIRST : TOOLS_WRITE), ...(netEnabled() ? ["web_search", "fetch_url"] : [])],
+      },
+      url: { type: "string" },
       path: { type: "string" },
       command: { type: "string" },
       query: { type: "string" },
@@ -76,7 +82,7 @@ export async function forceToolStep(
     signal,
     onStats,
     timeoutMs: 30_000,
-  })) as { tool?: string; path?: string; command?: string; query?: string } | null;
+  })) as { tool?: string; url?: string; path?: string; command?: string; query?: string } | null;
   if (!r || typeof r.tool !== "string" || r.tool === "none") return null;
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   switch (r.tool) {
@@ -88,6 +94,10 @@ export async function forceToolStep(
       return str(r.query) ? { function: { name: "search_code", arguments: { query: str(r.query) } } } : null;
     case "write_file":
       return str(r.path) ? { function: { name: "write_file", arguments: { path: str(r.path) } } } : null;
+    case "web_search":
+      return str(r.query) ? { function: { name: "web_search", arguments: { query: str(r.query) } } } : null;
+    case "fetch_url":
+      return str(r.url) ? { function: { name: "fetch_url", arguments: { url: str(r.url) } } } : null;
     case "run_command":
       return str(r.command) ? { function: { name: "run_command", arguments: { command: str(r.command) } } } : null;
     default:

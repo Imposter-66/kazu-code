@@ -69,7 +69,7 @@ export function BrowserPane({
   }, []);
   useEffect(() => {
     if (!tap || hand === "hidden") hands.release("browser");
-    else hands.claim({ id: "browser", state: hand, tool: "pencil", getPos });
+    else hands.claim({ id: "browser", state: hand, tool: "none", getPos });
   }, [hand, tap, getPos]);
   useEffect(() => () => hands.release("browser"), []);
 
@@ -92,7 +92,7 @@ export function BrowserPane({
         {html === undefined ? (
           <iframe key={nonce} title="プレビュー" src={`/preview?t=${nonce}`} sandbox="allow-scripts allow-forms" />
         ) : (
-          <iframe key={nonce} title="プレビュー" srcDoc={shown} sandbox="allow-scripts allow-forms" />
+          <iframe key={nonce} title="プレビュー" srcDoc={shown} sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" />
         )}
       </div>
     </div>

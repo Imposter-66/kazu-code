@@ -12,7 +12,9 @@ export type KazuEvent =
   | { type: "edit_end"; file: string; ok: boolean; after: string }
   | { type: "run"; cmd: string; ok: boolean; output: string }
   | { type: "browser"; url: string }
-  | { type: "page"; url: string; title: string; text: string }
+  | { type: "page"; url: string; title: string; text: string; html?: string }
+  | { type: "search"; query: string; engine: string; hits: { title: string; url: string; snippet: string }[] }
+  | { type: "saved"; file: string; bytes: number }
   | { type: "error"; message: string }
   | { type: "done"; steps: number; perf?: string };
 
@@ -22,7 +24,7 @@ export type ChatItem =
   | { id: string; type: "user"; text: string }
   | { id: string; type: "kazu"; text: string; streaming: boolean }
   | { id: string; type: "system"; text: string; tone?: "normal" | "error" | "ok" }
-  | { id: string; type: "file"; path: string };
+  | { id: string; type: "file"; path: string; remoteBytes?: number }; // remoteBytes: ダウンロードして保存した（中身は画面に持たない）ファイル
 
 export type EditJob = { id: string; file: string; before: string; after: string; live?: boolean };
 export type TermJob = { id: string; cmd: string; ok: boolean; output: string };
@@ -46,4 +48,4 @@ export type WinState = {
 };
 
 export type HandState = "hidden" | "think" | "walk" | "erase" | "write" | "done";
-export type HandTool = "pencil" | "eraser";
+export type HandTool = "none" | "pencil" | "eraser"; // none = 何も持たない（ふだんの手）

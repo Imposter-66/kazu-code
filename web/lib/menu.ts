@@ -46,11 +46,11 @@ async function run(id: MenuItemId, opts: { anchor?: () => Pt | null; cancelled?:
   try {
     set({ phase: "open", chosen: null, anchor: opts.anchor ?? null });
     // 空いている手があれば、その手でメニューを押す（無ければ、ハイライトだけ）
-    hands.claim({ id: "menu", state: "walk", tool: "pencil", getPos: () => itemPos(id) });
+    hands.claim({ id: "menu", state: "walk", tool: "none", getPos: () => itemPos(id) });
     await wait(MENU_MS.open);
     set({ phase: "point", chosen: id });
     await wait(MENU_MS.point);
-    hands.claim({ id: "menu", state: "write", tool: "pencil", getPos: () => itemPos(id) });
+    hands.claim({ id: "menu", state: "write", tool: "none", getPos: () => itemPos(id) });
     set({ phase: "press" });
     await wait(MENU_MS.press);
     set({ phase: "close" });

@@ -80,7 +80,7 @@ export async function httpGet(
         {
           method: "GET",
           lookup: lookup as never,
-          headers: { "user-agent": "kazu-code/0.1", accept: opts.accept ?? "*/*", "accept-encoding": "identity" },
+          headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 kazu-code/0.1", "accept-language": "ja,en;q=0.8", accept: opts.accept ?? "*/*", "accept-encoding": "identity" },
           timeout: left,
         },
         (r) => {

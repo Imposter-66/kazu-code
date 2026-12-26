@@ -102,7 +102,7 @@ export function ChatPane({
               case "file":
                 return (
                   <div key={it.id} className="row row-file">
-                    <FileCard path={it.path} content={files[it.path] ?? ""} onOpen={onOpenFile} onPreview={onPreviewFile} />
+                    <FileCard path={it.path} content={files[it.path] ?? ""} onOpen={onOpenFile} onPreview={onPreviewFile} remoteBytes={it.remoteBytes} />
                   </div>
                 );
             }

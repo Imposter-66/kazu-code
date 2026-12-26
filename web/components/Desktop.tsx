@@ -8,7 +8,7 @@ export type OpenSpec = { id: string; kind: WinKind; title: string; auto: boolean
 const DEFAULT_SIZE: Record<WinKind, { w: number; h: number }> = {
   editor: { w: 660, h: 440 },
   terminal: { w: 520, h: 250 },
-  browser: { w: 560, h: 400 },
+  browser: { w: 720, h: 480 },
 };
 
 /** ステージ（チャット領域）の大きさと、入力欄（.dock）の上端。ウィンドウはそれより下に潜らせない */

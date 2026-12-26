@@ -70,6 +70,7 @@ const ERASER: [number, number][] = [
 ];
 
 function Tool({ tool }: { tool: HandTool }) {
+  if (tool === "none") return null; // 何も持たない
   const cells = tool === "pencil" ? PENCIL : ERASER;
   return (
     <svg

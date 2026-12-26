@@ -215,6 +215,24 @@ app.put("/api/file", async (req, reply) => {
   }
 });
 
+/** ワークスペースのファイルをそのまま返す（ダウンロードしたバイナリ用。画面から fetch して保存させる） */
+app.get("/api/raw", async (req, reply) => {
+  const p = String((req.query as { path?: string }).path ?? "");
+  try {
+    const abs = safeResolve(p);
+    const st = await fs.stat(abs);
+    if (!st.isFile() || st.size > 6_000_000) return reply.code(400).send({ ok: false, error: "ファイルを返せません" });
+    const ext = path.extname(abs).toLowerCase();
+    reply.header("content-type", MIME[ext] ?? "application/octet-stream");
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("content-disposition", `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(abs))}`);
+    return reply.send(await fs.readFile(abs));
+  } catch (e) {
+    if (e instanceof PathError) return reply.code(400).send({ ok: false, error: e.message });
+    return reply.code(404).send({ ok: false, error: "見つかりません" });
+  }
+});
+
 const GUIDE_HTML = `<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;padding:32px;color:#555">
 <h3>まだプレビューできるものがありません</h3><p>kazu に <code>public/index.html</code> を作ってもらうと、ここに出ます。</p></body>`;
 

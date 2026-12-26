@@ -5,13 +5,13 @@ import type { DesktopApi } from "@/components/Desktop";
 import type { Expr } from "@/components/Character";
 import { menu } from "./menu";
 import { buildHistory } from "./history";
-import { readerHtml } from "./reader";
+import { readerHtml, searchHtml, siteHtml } from "./reader";
 import { currentChatId, deleteChat as removeChat, listChats, loadChat, newChatId, saveChat, setCurrentChat, type ChatMeta } from "./chats";
 import { liveEnd, livePush, liveReset } from "./live";
 import type { ChatItem, EditJob, Health, KazuEvent, TermJob } from "./types";
 
 const TOKEN_KEY = "kazu-token";
-const AUTO_CLOSE = { editor: 1400, terminal: 1600, browser: 5200 };
+const AUTO_CLOSE = { editor: 1400, terminal: 1600, browser: 5200, page: 9000 };
 
 export const SUGGESTIONS = ["挨拶を日本語にして", "TODOアプリを作って", "2つ同時に動かして"];
 
@@ -46,7 +46,15 @@ function argText(name: string, args: Record<string, unknown>): string {
   return typeof v === "string" && v ? ` ${v}` : name === "list_dir" ? " ." : "";
 }
 
-export function useKazu(desk: DesktopApi) {
+/** 「チャット / デスクトップ」の切り替え。kazu が自分で選んで移る（手が切り替えスイッチを押す） */
+export type ViewApi = {
+  toDesktop: () => Promise<void>;
+  toChat: () => Promise<void>;
+  /** ユーザーが自分でファイルを開いたとき（演出なしで切り替え） */
+  showDesktop: () => void;
+};
+
+export function useKazu(desk: DesktopApi, view: ViewApi) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const itemsRef = useRef<ChatItem[]>([]);
   itemsRef.current = items;
@@ -86,6 +94,8 @@ export function useKazu(desk: DesktopApi) {
   const abortRef = useRef<AbortController | null>(null);
   const deskRef = useRef(desk);
   deskRef.current = desk;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   const busy = streaming || pending > 0;
 
@@ -275,6 +285,7 @@ export function useKazu(desk: DesktopApi) {
           if (!curKazu.current) {
             const id = uid("k");
             curKazu.current = id;
+            await viewRef.current.toChat(); // 返事をするときは、チャットへ戻る
             setItems((a) => [...a, { id, type: "kazu", text: ev.delta, streaming: true }]);
           } else {
             const id = curKazu.current;
@@ -316,6 +327,7 @@ export function useKazu(desk: DesktopApi) {
           inc();
           cancelClose(`ed:${ev.file}`);
           // アプリはメニューから開く（すでに開いていれば、そのまま使う）
+          await viewRef.current.toDesktop(); // アプリは、デスクトップ側で開く
           if (!hasWin(`ed:${ev.file}`)) await menu.pick("editor");
           d.open({ id: `ed:${ev.file}`, kind: "editor", title: ev.file, auto: true, file: ev.file });
           break;
@@ -328,6 +340,7 @@ export function useKazu(desk: DesktopApi) {
           setEditJobs(next);
           inc();
           cancelClose(`ed:${ev.file}`);
+          await viewRef.current.toDesktop(); // アプリは、デスクトップ側で開く
           if (!hasWin(`ed:${ev.file}`)) await menu.pick("editor");
           d.open({ id: `ed:${ev.file}`, kind: "editor", title: ev.file, auto: true, file: ev.file });
           break;
@@ -349,13 +362,23 @@ export function useKazu(desk: DesktopApi) {
           setTermJobs(next);
           inc();
           cancelClose("term");
+          await viewRef.current.toDesktop(); // アプリは、デスクトップ側で開く
           if (!hasWin("term")) await menu.pick("terminal");
           d.open({ id: "term", kind: "terminal", title: "コマンドプロンプト", auto: true });
           break;
         }
-        case "page": {
-          setPage({ url: ev.url, html: readerHtml(ev.url, ev.title, ev.text) });
-          if (!hasWin("browser")) await menu.pick("browser");
+        case "page":
+        case "search": {
+          // 外のページは、本物のブラウザと同じ見た目で。HTML でないもの・大きすぎるものは、文章だけの閲覧用
+          const html =
+            ev.type === "search"
+              ? searchHtml(ev.query, ev.engine, ev.hits)
+              : ev.html && ev.html.length < 1_200_000
+                ? siteHtml(ev.url, ev.html)
+                : readerHtml(ev.url, ev.title, ev.text);
+          setPage({ url: ev.type === "search" ? `検索: ${ev.query}` : ev.url, html });
+          await viewRef.current.toDesktop(); // アプリは、デスクトップ側で開く
+          if (!hasWin("page")) await menu.pick("browser");
           d.open({ id: "page", kind: "browser", title: "ブラウザ", auto: true });
           if (browserTimer.current) clearTimeout(browserTimer.current);
           else inc();
@@ -363,10 +386,15 @@ export function useKazu(desk: DesktopApi) {
             browserTimer.current = null;
             deskRef.current.closeAuto("page");
             dec();
-          }, AUTO_CLOSE.browser);
+          }, AUTO_CLOSE.page);
+          break;
+        }
+        case "saved": {
+          setItems((a) => [...a, { id: uid("f"), type: "file", path: ev.file, remoteBytes: ev.bytes }]);
           break;
         }
         case "browser": {
+          await viewRef.current.toDesktop(); // アプリは、デスクトップ側で開く
           if (!hasWin("browser")) await menu.pick("browser");
           d.open({ id: "browser", kind: "browser", title: "ブラウザ", auto: true });
           if (browserTimer.current) clearTimeout(browserTimer.current);
@@ -486,6 +514,7 @@ export function useKazu(desk: DesktopApi) {
   const openFile = useCallback(
     (path: string) => {
       cancelClose(`ed:${path}`);
+      viewRef.current.showDesktop();
       deskRef.current.open({ id: `ed:${path}`, kind: "editor", title: path, auto: false, file: path });
     },
     [cancelClose],
@@ -493,6 +522,7 @@ export function useKazu(desk: DesktopApi) {
 
   /** HTML のプレビューをブラウザの窓で開く（手動で開くので、自動では閉じない） */
   const previewFile = useCallback((path: string) => {
+    viewRef.current.showDesktop();
     deskRef.current.open({ id: `pv:${path}`, kind: "browser", title: `プレビュー: ${path}`, auto: false, file: path });
   }, []);
 

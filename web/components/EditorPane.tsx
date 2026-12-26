@@ -349,7 +349,7 @@ export function EditorPane({
       return;
     }
     const state: HandState = phase === "hidden" || phase === "think" ? "walk" : phase;
-    hands.claim({ id: claimId, state, tool: phase === "erase" ? "eraser" : "pencil", getPos });
+    hands.claim({ id: claimId, state, tool: phase === "erase" ? "eraser" : phase === "write" ? "pencil" : "none", getPos });
   }, [working, phase, claimId, getPos]);
   useEffect(() => () => hands.release(claimId), [claimId]);
 
