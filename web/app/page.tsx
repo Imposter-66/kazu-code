@@ -8,6 +8,7 @@ import { Desktop, useDesktop } from "@/components/Desktop";
 import { FloatingFace, type WatcherMode } from "@/components/FloatingFace";
 import { KazuMenu } from "@/components/KazuMenu";
 import { ConnectionPanel } from "@/components/ConnectionPanel";
+import { ChatHistory } from "@/components/ChatHistory";
 import { MemoryPanel } from "@/components/MemoryPanel";
 import { EditorPane } from "@/components/EditorPane";
 import { TerminalPane } from "@/components/TerminalPane";
@@ -138,6 +139,14 @@ export default function Page() {
           <span className="brand-name">kazu code</span>
         </div>
         <div className="topbar-right">
+          <ChatHistory
+            chats={kazu.chats}
+            currentId={kazu.chatId}
+            busy={kazu.busy}
+            onNew={kazu.newChat}
+            onOpen={kazu.openChat}
+            onDelete={kazu.deleteChat}
+          />
           <MemoryPanel busy={kazu.busy} enabled={kazu.conn === "ok"} />
           {kazu.conn === "auth" ? (
             <button type="button" className={`pill ${pill.cls}`} onClick={askToken}>

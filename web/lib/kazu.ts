@@ -6,6 +6,7 @@ import type { Expr } from "@/components/Character";
 import { menu } from "./menu";
 import { buildHistory } from "./history";
 import { readerHtml } from "./reader";
+import { currentChatId, deleteChat as removeChat, listChats, loadChat, newChatId, saveChat, setCurrentChat, type ChatMeta } from "./chats";
 import { liveEnd, livePush, liveReset } from "./live";
 import type { ChatItem, EditJob, Health, KazuEvent, TermJob } from "./types";
 
@@ -87,6 +88,105 @@ export function useKazu(desk: DesktopApi) {
   deskRef.current = desk;
 
   const busy = streaming || pending > 0;
+
+  // ---- チャット履歴（ブラウザに保存） ----
+  const [chats, setChats] = useState<ChatMeta[]>([]);
+  const [chatId, setChatId] = useState<string | null>(null);
+  const chatIdRef = useRef<string | null>(null);
+  chatIdRef.current = chatId;
+  const restored = useRef(false);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+
+  const resetScreen = useCallback(() => {
+    editJobsRef.current = [];
+    setEditJobs([]);
+    termJobsRef.current = [];
+    setTermJobs([]);
+    setQueue([]);
+    setPerf("");
+    setPage(null);
+    setStatus("");
+    setPending(0);
+    for (const w of [...deskRef.current.winsRef.current]) deskRef.current.close(w.id);
+  }, []);
+
+  // 起動したとき、前回のチャットの続きから
+  useEffect(() => {
+    const list = listChats();
+    setChats(list);
+    const cur = currentChatId();
+    const body = cur ? loadChat(cur) : null;
+    if (cur && body) {
+      setItems(body.items);
+      itemsRef.current = body.items;
+      setFiles(body.files);
+      filesRef.current = body.files;
+      setChatId(cur);
+    }
+    restored.current = true;
+  }, []);
+
+  // 変わったら、少し待って保存する（書いている最中は保存しない）
+  useEffect(() => {
+    if (!restored.current || items.length === 0 || streaming) return;
+    const t = setTimeout(() => {
+      let id = chatIdRef.current;
+      if (!id) {
+        id = newChatId();
+        chatIdRef.current = id;
+        setChatId(id);
+      }
+      saveChat(id, itemsRef.current, filesRef.current);
+      setChats(listChats());
+    }, 600);
+    return () => clearTimeout(t);
+  }, [items, files, streaming]);
+
+  const newChat = useCallback(() => {
+    if (busyRef.current) return;
+    setCurrentChat(null);
+    setChatId(null);
+    chatIdRef.current = null;
+    setItems([]);
+    itemsRef.current = [];
+    setFiles({});
+    filesRef.current = {};
+    resetScreen();
+  }, [resetScreen]);
+
+  const openChat = useCallback(
+    (id: string) => {
+      if (busyRef.current || id === chatIdRef.current) return;
+      const body = loadChat(id);
+      if (!body) {
+        removeChat(id);
+        setChats(listChats());
+        return;
+      }
+      resetScreen();
+      setItems(body.items);
+      itemsRef.current = body.items;
+      setFiles(body.files);
+      filesRef.current = body.files;
+      setChatId(id);
+      chatIdRef.current = id;
+      setCurrentChat(id);
+    },
+    [resetScreen],
+  );
+
+  const deleteChat = useCallback(
+    (id: string) => {
+      if (id === chatIdRef.current) {
+        if (busyRef.current) return;
+        removeChat(id);
+        newChat();
+      } else removeChat(id);
+      setChats(listChats());
+    },
+    [newChat],
+  );
 
   // ---- 接続状態 ----
   const recheckRef = useRef<() => void>(() => {});
@@ -430,6 +530,11 @@ export function useKazu(desk: DesktopApi) {
   );
 
   return {
+    chats,
+    chatId,
+    newChat,
+    openChat,
+    deleteChat,
     items,
     status,
     busy,
