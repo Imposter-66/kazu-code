@@ -1,6 +1,9 @@
 // モックモード（KAZU_MOCK=1 / --mock）: モデルなしで動く台本。
 // 本物のエージェントと同じイベント列を流す。画面側にモック専用の分岐は無い。
 
+import fs from "node:fs/promises";
+import path from "node:path";
+import { WORKSPACE } from "./workspace.js";
 import { estimateEditMs, sleep, type Emit } from "./events.js";
 import { execTool, type ToolResult } from "./tools.js";
 
@@ -269,10 +272,10 @@ async function scriptBlocked(c: Ctx) {
 }
 
 // ページを読む台本（ネットには出ない。画面の演出の確認用）
-async function scriptWeb(c: Ctx) {
-  c.emit({ type: "status", text: "考えています…" });
-  await sleep(500, c.signal);
-  await say(c, "ネットのページを読んでみるね。");
+const EXAMPLE_HTML =
+  `<!doctype html><html><head><title>Example Domain</title><meta charset="utf-8"><style>body{background:#eee;font-family:system-ui,sans-serif}div{width:600px;margin:5em auto;padding:2em;background:#fdfdff;border-radius:.5em;box-shadow:2px 3px 7px 2px rgba(0,0,0,.02)}a:link,a:visited{color:#38488f;text-decoration:none}</style></head><body><div><h1>Example Domain</h1><p>This domain is for use in illustrative examples in documents. You may use this domain in literature without prior coordination or asking for permission.</p><p><a href="https://www.iana.org/domains/example">More information...</a></p><p id="js" style="color:#999;font-size:12px"></p></div><script>document.getElementById("js").textContent="JavaScript も動いています";</script></body></html>`;
+
+async function pageStep(c: Ctx) {
   const id = `m${++c.n}`;
   c.emit({ type: "tool_start", id, name: "fetch_url", args: { url: "https://example.com/" } });
   c.emit({ type: "status", text: "ページを読んでいます…" });
@@ -283,32 +286,79 @@ async function scriptWeb(c: Ctx) {
     url: "https://example.com/",
     title: "Example Domain",
     text: "Example Domain\nThis domain is for use in illustrative examples in documents.\nYou may use this domain in literature without prior coordination or asking for permission.",
-    // 本物と同じように、CSS と JS が効いた見た目で出る（モックの例）
-    html: `<!doctype html><html><head><title>Example Domain</title><meta charset="utf-8"><style>body{background:#eee;font-family:system-ui,sans-serif}div{width:600px;margin:5em auto;padding:2em;background:#fdfdff;border-radius:.5em;box-shadow:2px 3px 7px 2px rgba(0,0,0,.02)}a:link,a:visited{color:#38488f;text-decoration:none}</style></head><body><div><h1>Example Domain</h1><p>This domain is for use in illustrative examples in documents. You may use this domain in literature without prior coordination or asking for permission.</p><p><a href="https://www.iana.org/domains/example">More information...</a></p><p id="js" style="color:#999;font-size:12px"></p></div><script>document.getElementById("js").textContent="JavaScript も動いています";</script></body></html>`,
+    html: EXAMPLE_HTML, // 本物と同じように、CSS と JS が効いた見た目で出る（モックの例）
   });
   await sleep(5200, c.signal);
-  await say(c, "読めたよ。これは説明用の例のページだって。次はキーワードで検索してみる。");
+}
+
+async function searchStep(c: Ctx, query = "日本一高い山") {
   const sid = `m${++c.n}`;
-  c.emit({ type: "tool_start", id: sid, name: "web_search", args: { query: "日本一高い山" } });
+  c.emit({ type: "tool_start", id: sid, name: "web_search", args: { query } });
   c.emit({ type: "status", text: "検索しています…" });
   await sleep(800, c.signal);
-  c.emit({ type: "tool_end", id: sid, ok: true, summary: "「日本一高い山」を検索 — 2 件（モック）" });
+  c.emit({ type: "tool_end", id: sid, ok: true, summary: `「${query}」を検索 — 3 件（モック）` });
   c.emit({
     type: "search",
-    query: "日本一高い山",
+    query,
     engine: "モック",
     hits: [
       { title: "富士山 - Wikipedia", url: "https://ja.wikipedia.org/wiki/富士山", snippet: "富士山は、静岡県と山梨県にまたがる活火山。標高3,776m、日本最高峰。" },
       { title: "日本の山の標高ランキング", url: "https://example.com/mountains", snippet: "1位 富士山、2位 北岳、3位 奥穂高岳…（モックの例です）" },
+      { title: "Example Domain", url: "https://example.com/", snippet: "This domain is for use in illustrative examples in documents.（モックの例です）" },
     ],
   });
-  await sleep(4000, c.signal);
-  await say(c, "富士山（3,776m）が日本一高い山だよ。");
+  await sleep(4500, c.signal);
+}
+
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#e8620a"/><circle cx="32" cy="32" r="14" fill="none" stroke="#fff" stroke-width="5"/></svg>`;
+
+async function downloadStep(c: Ctx) {
+  const file = "assets/logo.svg";
   const did = `m${++c.n}`;
-  c.emit({ type: "tool_start", id: did, name: "download_file", args: { url: "https://example.com/logo.png", path: "assets/logo.png" } });
-  await sleep(600, c.signal);
-  c.emit({ type: "tool_end", id: did, ok: true, summary: "assets/logo.png に保存しました（モック）" });
-  c.emit({ type: "saved", file: "assets/logo.png", bytes: 2048 });
+  c.emit({ type: "tool_start", id: did, name: "download_file", args: { url: "https://example.com/logo.svg", path: file } });
+  c.emit({ type: "status", text: "ダウンロードしています…" });
+  await sleep(900, c.signal);
+  // 本当に保存して、カードの「ダウンロード」ボタンを押せば取り出せるようにする
+  const abs = path.join(WORKSPACE, file);
+  await fs.mkdir(path.dirname(abs), { recursive: true });
+  await fs.writeFile(abs, LOGO_SVG, "utf8");
+  c.emit({ type: "tool_end", id: did, ok: true, summary: `${file} に保存しました（モック）` });
+  c.emit({ type: "saved", file, bytes: Buffer.byteLength(LOGO_SVG) });
+}
+
+async function scriptWeb(c: Ctx) {
+  c.emit({ type: "status", text: "考えています…" });
+  await sleep(500, c.signal);
+  await say(c, "ネットのページを読んでみるね。");
+  await pageStep(c);
+  await say(c, "読めたよ。これは説明用の例のページだって。");
+}
+
+async function scriptSearch(c: Ctx) {
+  c.emit({ type: "status", text: "考えています…" });
+  await sleep(500, c.signal);
+  await say(c, "キーワードで検索してみるね。");
+  await searchStep(c);
+  await say(c, "富士山（3,776m）が日本一高い山だよ。");
+}
+
+async function scriptDownload(c: Ctx) {
+  c.emit({ type: "status", text: "考えています…" });
+  await sleep(500, c.signal);
+  await say(c, "ファイルをダウンロードするね。");
+  await downloadStep(c);
+  await say(c, "保存したよ。下のカードの「ダウンロード」で、自分の端末にも取り出せるよ。");
+}
+
+/** デスクトップへ移って、いろいろ開いて、またチャットへ戻る一連の流れ */
+async function scriptDesktop(c: Ctx) {
+  c.emit({ type: "status", text: "考えています…" });
+  await sleep(500, c.signal);
+  await say(c, "デスクトップへ移って、調べものと作業をするね。");
+  await searchStep(c, "TODOアプリ 作り方");
+  await pageStep(c);
+  await downloadStep(c);
+  await say(c, "調べて、ページも読んで、ファイルも保存したよ。チャットに戻ってきた。");
 }
 
 async function scriptHelp(c: Ctx) {
@@ -316,7 +366,7 @@ async function scriptHelp(c: Ctx) {
   await sleep(400, c.signal);
   await say(
     c,
-    "いまはモックモードだよ（モデルなしで動く台本）。下のボタンから「挨拶を日本語にして」「TODOアプリを作って」「2つ同時に動かして」を試してみてね。表情を見たいときは「失敗して」「通信して」、ネットのページを読む様子は「ページを読んで」も試せるよ。",
+    "いまはモックモードだよ（モデルなしで動く台本）。下のボタンから「挨拶を日本語にして」「TODOアプリを作って」「2つ同時に動かして」を試してみてね。表情を見たいときは「失敗して」「通信して」、ネット関係は「ページを読んで」「検索して」「ダウンロードして」、デスクトップへ移る流れは「デスクトップを使って」で試せるよ。",
   );
 }
 
@@ -333,6 +383,15 @@ export async function runMock(opts: { prompt: string; emit: Emit; signal: AbortS
     steps = 3;
   } else if (/失敗|エラー/.test(p)) {
     await scriptFail(c);
+    steps = 1;
+  } else if (/デスクトップ|でスクトップ|desktop/.test(p)) {
+    await scriptDesktop(c);
+    steps = 3;
+  } else if (/検索|けんさく|調べて|search/.test(p)) {
+    await scriptSearch(c);
+    steps = 1;
+  } else if (/ダウンロード|だうんろーど|download|保存して/.test(p)) {
+    await scriptDownload(c);
     steps = 1;
   } else if (/ページ|ネット|ウェブ|web/.test(p)) {
     await scriptWeb(c);

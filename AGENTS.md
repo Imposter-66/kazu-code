@@ -88,3 +88,4 @@
 - `web_search`（`server/src/search.ts`）: APIキー無し。DuckDuckGo(html) → Bing → Wikipedia API の順。HTML を読んで取り出す方式なので、向こうの作りが変わる／データセンターの IP を弾かれると取れなくなる。パーサーは fixture でだけ検証。検索結果は `search` イベント → `searchHtml()` の検索サイト風ページ。
 - 外のページは `page.html`（生の HTML）を `siteHtml()` で `<base>` 付きにして iframe(srcDoc, sandbox, same-origin なし) に出す。CSS/JS/画像は見ている人のブラウザが元サイトから直接読む（サーバーは通さない）。JS が origin を要求するサイトや、フォント等の CORS でうまく出ないサイトはある。1.2MB 超や HTML 以外は文章だけの閲覧用に戻る。
 - ダウンロードは `saved` イベントでチャットにファイルカードを出し、`GET /api/raw?path=`（ワークスペース内のみ、6MBまで）から取り出して保存させる。取得時の User-Agent はブラウザ風にした（空の UA を弾くサイトがあるため）。
+- モックの台本: 「ページを読んで」「検索して」「ダウンロードして」（実際に assets/logo.svg を保存し、カードから取り出せる）「デスクトップを使って」（検索→ページ→保存の一連で、デスクトップへ移って戻る）。
