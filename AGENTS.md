@@ -89,3 +89,10 @@
 - 外のページは `page.html`（生の HTML）を `siteHtml()` で `<base>` 付きにして iframe(srcDoc, sandbox, same-origin なし) に出す。CSS/JS/画像は見ている人のブラウザが元サイトから直接読む（サーバーは通さない）。JS が origin を要求するサイトや、フォント等の CORS でうまく出ないサイトはある。1.2MB 超や HTML 以外は文章だけの閲覧用に戻る。
 - ダウンロードは `saved` イベントでチャットにファイルカードを出し、`GET /api/raw?path=`（ワークスペース内のみ、6MBまで）から取り出して保存させる。取得時の User-Agent はブラウザ風にした（空の UA を弾くサイトがあるため）。
 - モックの台本: 「ページを読んで」「検索して」「ダウンロードして」（実際に assets/logo.svg を保存し、カードから取り出せる）「デスクトップを使って」（検索→ページ→保存の一連で、デスクトップへ移って戻る）。
+
+## 学習データの記録（自作モデルへの第一歩）
+- `server/src/traces.ts`: `runAgent` の `done` のとき、会話（ツール呼び出し・結果・返事）を 1 件として記録。モック・記録オフ・秘密らしき文字列（sk-/ghp_/trycloudflare/postgres URL/KAZU_TOKEN）入りは捨てる。1 メッセージ 8000 字、write の中身は 24000 字までで、超えたら `truncated`（学習には使わない）。
+- 置き場所: 既定は `data/traces.jsonl`、`DATABASE_URL` があれば Postgres（表 `kazu_traces`、最大 2000 件）。`KAZU_TRACE=0` か画面のチェックで止められる。`docs/neon.md` に手順。
+- ライブ書き込みの write_file は、引数が path だけで、中身は別の生成。そのため `writes` に中身を別に持ち、書き出し時に「全文だけ書く」学習例を別に 1 行足す。
+- 書き出し: `GET /api/traces/export?filter=good|all`（messages + tools の JSONL。tool_calls の arguments はオブジェクトのまま）。good = ツールを使って失敗なし。
+- 未確認: Neon への実接続（ローカルの Postgres では確認。SSL は接続文字列の sslmode に従う）、実モデルでの記録内容。

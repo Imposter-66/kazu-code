@@ -9,6 +9,7 @@ import { FloatingFace, type WatcherMode } from "@/components/FloatingFace";
 import { KazuMenu } from "@/components/KazuMenu";
 import { ConnectionPanel } from "@/components/ConnectionPanel";
 import { ChatHistory } from "@/components/ChatHistory";
+import { TracePanel } from "@/components/TracePanel";
 import { MemoryPanel } from "@/components/MemoryPanel";
 import { EditorPane } from "@/components/EditorPane";
 import { TerminalPane } from "@/components/TerminalPane";
@@ -223,6 +224,7 @@ export default function Page() {
             onDelete={kazu.deleteChat}
           />
           <MemoryPanel busy={kazu.busy} enabled={kazu.conn === "ok"} />
+          <TracePanel busy={kazu.busy} enabled={kazu.conn === "ok"} />
           {kazu.conn === "auth" ? (
             <button type="button" className={`pill ${pill.cls}`} onClick={askToken}>
               <span className="pill-dot" />

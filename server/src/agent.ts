@@ -1,5 +1,6 @@
 // エージェントループ: モデル → ツール呼び出し → 結果をモデルへ、を繰り返す。
 
+import { recordEpisode, writeInstruction } from "./traces.js";
 import { clip, execTool, peekFile, TOOL_DEFS, activeToolDefs } from "./tools.js";
 import { isMock, netEnabled } from "./config.js";
 import { chatStream, FenceFilter, noThink, type Stats, type OllamaMessage } from "./ollama.js";
@@ -56,12 +57,31 @@ export async function runAgent(opts: {
   emit: Emit;
   signal: AbortSignal;
 }): Promise<void> {
-  const { prompt, history = [], emit, signal } = opts;
+  const { prompt, history = [], signal } = opts;
   const messages: OllamaMessage[] = [
     { role: "system", content: SYSTEM_PROMPT + (netEnabled() ? NET_PROMPT : "") + (await memoryPrompt()) + noThink() },
     ...history,
     { role: "user", content: prompt },
   ];
+  // 学習データ用の記録（done のときに書き出す）。モックのときは記録されない
+  const net = netEnabled();
+  const writes: { idx: number; path: string; content: string }[] = [];
+  let toolFails = 0;
+  let tail = ""; // 最後のツールのあとに kazu が言った返事
+  const emit: Emit = (ev) => {
+    if (ev.type === "tool_end") tail = "";
+    if (ev.type === "say") tail += ev.delta;
+    if (ev.type === "tool_end" && !ev.ok) toolFails++;
+    if (ev.type === "done") {
+      const convo = messages.slice(1).map((m) => (m.tool_calls && m.tool_calls.length === 0 ? { role: m.role, content: m.content } : m));
+      const last = convo[convo.length - 1];
+      if (tail.trim() && !(last?.role === "assistant" && last.content.trim() === tail.trim())) {
+        convo.push({ role: "assistant", content: tail.trim() });
+      }
+      void recordEpisode({ system: messages[0].content, messages: convo, writes, ok: toolFails === 0, tools: toolsUsed, net }).catch(() => {});
+    }
+    opts.emit(ev);
+  };
   const failures = new Map<string, number>();
   let steps = 0;
   let toolsUsed = 0;
@@ -228,6 +248,7 @@ export async function runAgent(opts: {
         if (w !== null) {
           args = { ...args, content: w.content };
           live = true;
+          writes.push({ idx: messages.length - 2, path: String(args.path), content: w.content }); // messages[0] はシステム、末尾は今のツール呼び出し
         }
       }
       const res = await execTool(name, args);
@@ -295,7 +316,7 @@ async function streamWrite(
         ...ctx,
         {
           role: "user",
-          content: `${file} の全文だけを出力してください。説明・前置き・コードフェンス（\`\`\`）は付けず、ファイルの中身そのものだけを書いてください。既存のファイルを直すときは、直した後の全文を書いてください。${noThink()}`,
+          content: `${writeInstruction(file)}${noThink()}`,
         },
       ],
       tools: [],

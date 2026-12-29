@@ -1,5 +1,6 @@
 // kazu code サーバー（Fastify 5）。SSE でイベントを流す。
 
+import { clearTraces, exportTraces, setTraceEnabled, traceStats } from "./traces.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import Fastify from "fastify";
@@ -198,6 +199,25 @@ app.delete("/api/memory/:id", async (req) => {
   const { id } = req.params as { id: string };
   return { ok: true, removed: await removeMemory((i) => i.id === id) };
 });
+
+// ---- 学習データ（kazu の作業の記録） ----
+app.get("/api/traces", async () => ({ ok: true, ...(await traceStats()) }));
+
+app.put("/api/traces/settings", async (req, reply) => {
+  const b = (req.body ?? {}) as { enabled?: unknown };
+  if (typeof b.enabled !== "boolean") return reply.code(400).send({ ok: false, error: "enabled が必要です" });
+  await setTraceEnabled(b.enabled);
+  return { ok: true, enabled: b.enabled };
+});
+
+app.get("/api/traces/export", async (req, reply) => {
+  const filter = (req.query as { filter?: string }).filter === "all" ? "all" : "good";
+  reply.header("content-type", "application/x-ndjson; charset=utf-8");
+  reply.header("content-disposition", `attachment; filename="kazu-traces-${filter}.jsonl"`);
+  return reply.send(await exportTraces(filter));
+});
+
+app.delete("/api/traces", async () => ({ ok: true, removed: await clearTraces() }));
 
 app.put("/api/file", async (req, reply) => {
   const body = (req.body ?? {}) as { path?: unknown; content?: unknown };

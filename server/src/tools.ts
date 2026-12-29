@@ -422,5 +422,6 @@ export const TOOL_DEFS = [
 
 const NET_TOOLS = new Set(["web_search", "fetch_url", "download_file"]);
 /** いまモデルに見せるツール。ネットの利用がオフなら、ネットのツールは見せない */
-export const activeToolDefs = () =>
-  TOOL_DEFS.filter((t) => netEnabled() || !NET_TOOLS.has((t as { function: { name: string } }).function.name));
+export const toolDefsFor = (net: boolean) =>
+  TOOL_DEFS.filter((t) => net || !NET_TOOLS.has((t as { function: { name: string } }).function.name));
+export const activeToolDefs = () => toolDefsFor(netEnabled());
