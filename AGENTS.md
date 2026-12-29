@@ -96,3 +96,10 @@
 - ライブ書き込みの write_file は、引数が path だけで、中身は別の生成。そのため `writes` に中身を別に持ち、書き出し時に「全文だけ書く」学習例を別に 1 行足す。
 - 書き出し: `GET /api/traces/export?filter=good|all`（messages + tools の JSONL。tool_calls の arguments はオブジェクトのまま）。good = ツールを使って失敗なし。
 - 未確認: Neon への実接続（ローカルの Postgres では確認。SSL は接続文字列の sslmode に従う）、実モデルでの記録内容。
+
+## ゼロから作るモデル（kazu-mini）
+- `docs/colab/build_notebook.py` が `docs/colab/kazu-mini.ipynb` を作る（セルの中身はこの .py の `CELLS`。直したら `python3 build_notebook.py`）。Colab（T4）で、約 3400 万パラメータの Llama 型を、ランダムな重みから学習する。
+- 流れ: 日本語 Wikipedia＋コードを HF から流し読み → SentencePiece(BPE, 16000, 会話用の特別な印つき) → 事前学習（時間で区切る。10 分ごとに保存して再開可。ドライブにつなぐ） → ツール学習（手作りの例 ≈3000 件＋kazu の「学習データ」JSONL×3） → 保存 → 任意で HF へ（非公開）。
+- ツール呼び出しの形は `<|assistant|><tool_call>{"name":…,"arguments":{…}}</tool_call><|end|>`。`server/src/toolparse.ts` が文章からこの形を拾える（確認済み）。write_file は path だけを呼び、中身は「全文だけ書く」呼び出しを別に学習（ライブ書き込みと同じ形）。
+- 検証: `KAZU_MINI_TEST=1`（CPU・極小）で、全セルを通しで実行できることを確認（torch/transformers/sentencepiece）。極小モデルでは、学習で見た言い方は通るが、見ていない言い方は外れた（5/8）。本番の規模・実データ・Colab の GPU では未実行。HF のデータセット名（wikimedia/wikipedia 20231101.ja など）は未確認で、取れなければ飛ばす作りにしてある。
+- 次の課題: GGUF にして Ollama で動かす（Modelfile の TEMPLATE が必要。Ollama は tools 非対応のテンプレートだと tools 付きリクエストを拒否することがある）。
