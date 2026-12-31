@@ -68,6 +68,7 @@ print("保存先:", WORK)
 
 import torch
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+use_amp = DEVICE == "cuda"
 print("デバイス:", DEVICE, torch.cuda.get_device_name(0) if DEVICE == "cuda" else "（GPU が使えていません。ランタイムのタイプを T4 GPU にしてください）")
 """)
 
@@ -321,33 +322,69 @@ def A(t): return {"role": "assistant", "content": t}
 def T(t): return {"role": "tool", "content": t}
 
 rnd = random.Random(1)
-TITLES = ["ストップウォッチ", "TODO リスト", "カウンター", "メモ帳", "じゃんけん", "電卓", "時計", "ガチャ", "クイズ", "天気メモ"]
-NAMES = ["index", "app", "main", "game", "memo", "timer", "calc", "sample", "test", "hello"]
+# 学習に使う名前・言い方と、力試し（評価）にだけ使う名前・言い方を、分けておく（ここが重なると、覚えただけかどうか分からない）
+TRAIN_WORDS = ["index","app","main","game","memo","timer","calc","sample","test","hello","note","todo","clock","gacha","janken","blog","shop","menu","chat","map","list","form",
+               "slider","card","data","draw","paint","music","weather","profile","login","counter","stopwatch","dice","score","lesson","diary","recipe","budget","album"]
+EVAL_WORDS  = ["quiz","util","puzzle","bmi","omikuji","shiritori","calendar","tetris","fortune","wallet"]
+SUFFIX = ["", "", "", "2", "_v2", "-app", "_old", "1"]
+EXTS = ["html", "html", "js", "js", "py", "py", "css"]
+TITLES = ["ストップウォッチ","TODO リスト","カウンター","メモ帳","じゃんけん","電卓","時計","ガチャ","クイズ","天気メモ","家計簿","日記","レシピ帳","単語帳","サイコロ","おみくじ","タイマー","スコア表","名刺","ブログ"]
+EVAL_TITLES = ["しりとり","BMI 計算","カレンダー","占い","パズル"]
+
+def fname(words): return rnd.choice(words) + rnd.choice(SUFFIX) + "." + rnd.choice(EXTS)
+
 def html_body(t): return (f"<!doctype html>\\n<html lang=\\"ja\\">\\n<head>\\n<meta charset=\\"utf-8\\">\\n<title>{t}</title>\\n<style>\\nbody {{ font-family: sans-serif; margin: 2rem; }}\\nbutton {{ padding: .5rem 1rem; }}\\n</style>\\n</head>\\n<body>\\n<h1>{t}</h1>\\n<button id=\\"btn\\">押す</button>\\n<p id=\\"out\\">0</p>\\n<script>\\nlet n = 0;\\ndocument.getElementById('btn').onclick = () => {{\\n  n++;\\n  document.getElementById('out').textContent = n;\\n}};\\n</script>\\n</body>\\n</html>\\n")
 def py_body(t): return f"# {t}\\n\\ndef main():\\n    print('{t}')\\n\\n\\nif __name__ == '__main__':\\n    main()\\n"
 def js_body(t): return f"// {t}\\nfunction main() {{\\n  console.log('{t}');\\n}}\\n\\nmain();\\n"
+def css_body(t): return f"/* {t} */\\nbody {{\\n  font-family: sans-serif;\\n  margin: 2rem;\\n  background: #fafafa;\\n}}\\n\\nh1 {{\\n  color: #e8620a;\\n}}\\n"
+def body_for(path, t):
+    ext = path.rsplit(".", 1)[1]
+    return {"html": html_body, "py": py_body, "js": js_body, "css": css_body}[ext](t)
 
+CREATE = ["{p} に{t}を作って", "{t}の{p}を作成して", "{p} を作って。{t}です", "{t}を{p}として書いて", "{p} を新しく作って（{t}）", "{p} という名前で{t}を作ってください",
+          "{t}がほしい。{p} に書いて", "{p} に{t}のコードを書いて", "{t}を作りたい。ファイル名は {p} で", "{p} を作成。内容は{t}"]
+READ = ["{p} を読んで", "{p} の中身を教えて", "{p} には何が書いてある？", "{p} を見せて", "{p} を開いて中身を確認して", "{p} の内容は？", "{p} がどうなってるか見て"]
+LIST = ["ファイルの一覧を見せて", "どんなファイルがある？", "いまあるファイルは？", "フォルダの中を見せて", "ls して", "ここに何がある？", "ファイル一覧"]
+RUN  = ["{p} を実行して", "{p} を動かして", "{p} を走らせて", "{p} を実行してみて", "{p} を起動して"]
+EDIT = ["{p} のタイトルを「{t}」に変えて", "{p} を直して。見出しを{t}にしたい", "{p} の見出しを{t}に変更して", "{p} を書き換えて、{t}にして"]
+# 評価だけに使う言い方（学習には出てこない）
+E_CREATE = ["{p} に{t}を書いてほしい", "{t}ってやつを {p} でお願い", "{p} 作成してもらえる？ 内容は{t}", "{p} へ{t}を実装して"]
+E_READ   = ["{p} の中身を見たい", "{p} って何が入ってる？", "{p} を確認させて", "{p} をちょっと見てほしい"]
+E_LIST   = ["このフォルダに何がある？", "中身の一覧がほしい", "何のファイルが置いてある？"]
+E_RUN    = ["{p} をうごかしてみて", "{p} を実行してほしい", "{p} を試しに走らせて"]
+
+def run_cmd(path): return ("node " if path.endswith(".js") else "python3 ") + path
 examples = []   # (messages, 「中身を書く」の追加例 or None)
-for _ in range(1800):
-    kind = rnd.choice(["html", "py", "js"]); t = rnd.choice(TITLES); base = rnd.choice(NAMES)
-    path = f"{base}.{ {'html':'html','py':'py','js':'js'}[kind] }"
-    body = {"html": html_body, "py": py_body, "js": js_body}[kind](t)
-    ask = rnd.choice([f"{path} に{t}を作って", f"{t}の{path}を作成して", f"{path} を作って。{t}です", f"{t}を{path}として書いて"])
-    msgs = [U(ask), call("write_file", path=path), T(f"{path} を書き込みました"), A(rnd.choice([f"{path} を作りました。", f"{path} に書きました。確認してください。"]))]
-    examples.append((msgs, (path, body, [U(ask), call("write_file", path=path)])))
+for _ in range(2600):
+    p = fname(TRAIN_WORDS); t = rnd.choice(TITLES)
+    if p.endswith(".py") or p.endswith(".js") or p.endswith(".html") or p.endswith(".css"):
+        ask = rnd.choice(CREATE).format(p=p, t=t)
+        msgs = [U(ask), call("write_file", path=p), T(f"{p} を書き込みました"), A(rnd.choice([f"{p} を作りました。", f"{p} に書きました。確認してください。", f"できました。{p} に保存しました。"]))]
+        examples.append((msgs, (p, body_for(p, t), [U(ask), call("write_file", path=p)])))
+for _ in range(900):
+    p = fname(TRAIN_WORDS); c = rnd.choice(["const a = 1;", "print('hi')", "<p>こんにちは</p>", "console.log(42)", "body { margin: 0; }"])
+    examples.append(([U(rnd.choice(READ).format(p=p)), call("read_file", path=p), T(c), A(rnd.choice([f"{p} には「{c}」と書いてあります。", f"中身は「{c}」です。"]))], None))
 for _ in range(500):
-    f = rnd.choice(NAMES) + rnd.choice([".js", ".py", ".html"]); c = rnd.choice(["const a = 1;", "print('hi')", "<p>こんにちは</p>", "console.log(42)"])
-    examples.append(([U(rnd.choice([f"{f} を読んで", f"{f} の中身を教えて", f"{f} には何が書いてある？"])), call("read_file", path=f), T(c), A(f"{f} には「{c}」と書いてあります。")], None))
-for _ in range(300):
-    fs_ = rnd.sample([n + e for n in NAMES for e in (".js", ".py", ".html")], 3)
-    examples.append(([U(rnd.choice(["ファイルの一覧を見せて", "どんなファイルがある？", "いまあるファイルは？"])), call("list_dir", path="."), T("\\n".join(fs_)), A("あるのは " + "、".join(fs_) + " です。")], None))
-for _ in range(300):
-    f = rnd.choice(NAMES); kind = rnd.choice([("node", ".js"), ("python3", ".py")]); out = rnd.choice(["42", "hello", "完了"])
-    examples.append(([U(rnd.choice([f"{f}{kind[1]} を実行して", f"{f}{kind[1]} を動かして"])), call("run_command", command=f"{kind[0]} {f}{kind[1]}"), T(out), A(f"実行しました。出力は「{out}」です。")], None))
+    fs_ = rnd.sample([fname(TRAIN_WORDS) for _ in range(8)], 3)
+    examples.append(([U(rnd.choice(LIST)), call("list_dir", path="."), T("\\n".join(fs_)), A("あるのは " + "、".join(fs_) + " です。")], None))
+for _ in range(600):
+    p = rnd.choice([fname(TRAIN_WORDS) for _ in range(4)])
+    p = p if not p.endswith(".css") else p.replace(".css", ".py")
+    out = rnd.choice(["42", "hello", "完了", "OK", "0"])
+    examples.append(([U(rnd.choice(RUN).format(p=p)), call("run_command", command=run_cmd(p)), T(out), A(rnd.choice([f"実行しました。出力は「{out}」です。", f"動かしたら「{out}」と出ました。"]))], None))
+# 「読んでから直す」例（kazu がファイルを書き換えるときの流れ）
+for _ in range(700):
+    p = fname(TRAIN_WORDS); t = rnd.choice(TITLES)
+    old = body_for(p, rnd.choice(TITLES)); ask = rnd.choice(EDIT).format(p=p, t=t)
+    new = body_for(p, t)
+    msgs = [U(ask), call("read_file", path=p), T(old), call("write_file", path=p), T(f"{p} を書き込みました"), A(f"{p} を直しました。")]
+    examples.append((msgs, (p, new, [U(ask), call("read_file", path=p), T(old), call("write_file", path=p)])))
 QA = [("日本で一番高い山は？", "富士山です。標高は3776メートルです。"), ("日本の首都は？", "東京です。"), ("1+1は？", "2です。"), ("こんにちは", "こんにちは。何を作りますか？"),
       ("あなたは誰？", "kazuです。コードを書き換えるAIです。"), ("ありがとう", "どういたしまして。"), ("JavaScriptとは？", "ウェブページを動かすためのプログラミング言語です。"),
-      ("Pythonとは？", "読みやすい書き方が特徴のプログラミング言語です。"), ("HTMLとは？", "ウェブページの骨組みを書くための言語です。"), ("地球は何番目の惑星？", "太陽から3番目の惑星です。")]
-for _ in range(300):
+      ("Pythonとは？", "読みやすい書き方が特徴のプログラミング言語です。"), ("HTMLとは？", "ウェブページの骨組みを書くための言語です。"), ("地球は何番目の惑星？", "太陽から3番目の惑星です。"),
+      ("CSSとは？", "ウェブページの見た目を整えるための言語です。"), ("できることを教えて", "ファイルを読む、書く、一覧を見る、コマンドを動かす、ができます。"), ("おはよう", "おはようございます。今日は何をしましょう？"),
+      ("日本で一番長い川は？", "信濃川です。"), ("1年は何日？", "365日です。うるう年は366日です。")]
+for _ in range(400):
     q, a = rnd.choice(QA); examples.append(([U(q), A(a)], None))
 
 # kazu の作業記録（任意）
@@ -412,6 +449,10 @@ if len(sft) < 100: raise SystemExit("ツール学習の例が少なすぎます�
 
 code("""
 # 8'. ツール学習（追加学習）。時間は数分
+# いつも「事前学習のあと」のモデルから始める（ツール学習を何度やり直しても、二重にならない）
+st0 = torch.load(f"{WORK}/pretrain.pt", map_location=DEVICE)
+model.load_state_dict(st0["model"]); del st0
+scaler = torch.amp.GradScaler(enabled=use_amp)
 SFT_EPOCHS = 1 if TEST else 3
 SFT_LR = 3e-3 if TEST else 1.5e-4
 sft_opt = torch.optim.AdamW(model.parameters(), lr=SFT_LR, betas=(0.9, 0.95), weight_decay=0.0)
@@ -451,16 +492,32 @@ def chat(user, system=SFT_SYSTEM, n=120):
     model.train()
     return sp.decode(x[0, len(ids):].tolist()).replace(NL, "\\n")
 
+def judge(q, a, want):
+    want_file = re.search(r"[\\w-]+\\.(?:html|js|py|css)", q)   # 依頼にあるファイル名が、呼び出しの path / command に入っているか
+    if want is None: return "<tool_call>" not in a
+    return f'"name": "{want}"' in a and (want_file is None or want_file.group(0) in a)
+
 tests = [("memo.html にメモ帳を作って", "write_file"), ("app.js を読んで", "read_file"), ("ファイルの一覧を見せて", "list_dir"), ("main.py を実行して", "run_command"), ("日本で一番高い山は？", None),
-         # 学習で見ていない言い方・名前（ここが本当の力試し。小さいモデルでは外れやすい）
+         # 学習で見ていない言い方・名前
          ("quiz.html にクイズゲームを書いてほしい", "write_file"), ("util.js の中身を見たい", "read_file"), ("このフォルダに何がある？", "list_dir")]
 ok = 0
 for q, want in tests:
-    a = chat(q)
-    fname = re.search(r"[\\w-]+\\.(?:html|js|py)", q)   # 依頼にあるファイル名が、呼び出しの path に入っているか
-    good = (want is None and "<tool_call>" not in a) or (want is not None and f'"name": "{want}"' in a and (not fname or fname.group(0) in a))
+    a = chat(q); good = judge(q, a, want)
     ok += good; print("✓" if good else "✗", q, "→", a[:140].replace("\\n", " "))
-print(f"{ok}/{len(tests)} 合格")
+print(f"手で作った問題: {ok}/{len(tests)} 合格\\n")
+
+# 自動の力試し。名前も言い方も、学習には出てこないものだけで作る
+ev = random.Random(99); EV = []
+for _ in range(16): p = ev.choice(EVAL_WORDS) + ev.choice(SUFFIX) + "." + ev.choice(EXTS); EV.append(("作る", ev.choice(E_CREATE).format(p=p, t=ev.choice(EVAL_TITLES)), "write_file"))
+for _ in range(12): p = ev.choice(EVAL_WORDS) + ev.choice(SUFFIX) + "." + ev.choice(["html", "js", "py"]); EV.append(("読む", ev.choice(E_READ).format(p=p), "read_file"))
+for _ in range(6):  EV.append(("一覧", ev.choice(E_LIST), "list_dir"))
+for _ in range(8):  p = ev.choice(EVAL_WORDS) + "." + ev.choice(["js", "py"]); EV.append(("実行", ev.choice(E_RUN).format(p=p), "run_command"))
+score = {}
+for kind, q, want in EV:
+    good = judge(q, chat(q), want); r = score.setdefault(kind, [0, 0]); r[0] += good; r[1] += 1
+    if not good and r[1] - r[0] <= 2: print("✗", kind, q, "→", chat(q)[:110].replace("\\n", " "))
+for k, (g, n) in score.items(): print(f"見ていない言い方 {k}: {g}/{n}")
+print(f"合計: {sum(g for g, n in score.values())}/{len(EV)}（ツールの種類とファイル名の両方が合っているもの）")
 """)
 
 md("""
