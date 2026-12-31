@@ -331,7 +331,16 @@ EXTS = ["html", "html", "js", "js", "py", "py", "css"]
 TITLES = ["ストップウォッチ","TODO リスト","カウンター","メモ帳","じゃんけん","電卓","時計","ガチャ","クイズ","天気メモ","家計簿","日記","レシピ帳","単語帳","サイコロ","おみくじ","タイマー","スコア表","名刺","ブログ"]
 EVAL_TITLES = ["しりとり","BMI 計算","カレンダー","占い","パズル"]
 
-def fname(words): return rnd.choice(words) + rnd.choice(SUFFIX) + "." + rnd.choice(EXTS)
+CONS = list("bdfghjklmnprstwyz") + ["ch", "sh", "ts", "ky", "ry"]
+VOW = list("aiueo")
+def pseudo(r): return "".join(r.choice(CONS) + r.choice(VOW) for _ in range(r.randint(2, 4)))      # kotasu のような、存在しない名前
+def letters(r): return "".join(r.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(r.randint(3, 8)))  # xmqpd のような、でたらめな名前
+def word(r, real):
+    x = r.random()
+    return r.choice(real) if x < 0.3 else pseudo(r) if x < 0.7 else letters(r)   # 名前を覚えさせず、「写す」ことを覚えさせる
+def fname(words, r=None, exts=None):
+    r = r or rnd
+    return word(r, words) + r.choice(SUFFIX) + "." + r.choice(exts or EXTS)
 
 def html_body(t): return (f"<!doctype html>\\n<html lang=\\"ja\\">\\n<head>\\n<meta charset=\\"utf-8\\">\\n<title>{t}</title>\\n<style>\\nbody {{ font-family: sans-serif; margin: 2rem; }}\\nbutton {{ padding: .5rem 1rem; }}\\n</style>\\n</head>\\n<body>\\n<h1>{t}</h1>\\n<button id=\\"btn\\">押す</button>\\n<p id=\\"out\\">0</p>\\n<script>\\nlet n = 0;\\ndocument.getElementById('btn').onclick = () => {{\\n  n++;\\n  document.getElementById('out').textContent = n;\\n}};\\n</script>\\n</body>\\n</html>\\n")
 def py_body(t): return f"# {t}\\n\\ndef main():\\n    print('{t}')\\n\\n\\nif __name__ == '__main__':\\n    main()\\n"
@@ -353,9 +362,16 @@ E_READ   = ["{p} の中身を見たい", "{p} って何が入ってる？", "{p}
 E_LIST   = ["このフォルダに何がある？", "中身の一覧がほしい", "何のファイルが置いてある？"]
 E_RUN    = ["{p} をうごかしてみて", "{p} を実行してほしい", "{p} を試しに走らせて"]
 
+READ_V = ["読んで", "見せて", "開いて", "確認して", "教えて", "表示して", "チェックして", "見て"]
+RUN_V = ["実行して", "動かして", "走らせて", "起動して", "実行してみて", "テストして"]
+MORE_READ = [t.format(v=v) for v in READ_V for t in ("{{p}} を{v}", "{{p}} の中身を{v}", "{{p}} の内容を{v}")]
+MORE_RUN = [t.format(v=v) for v in RUN_V for t in ("{{p}} を{v}", "{{p}} {v}")]
+READ += MORE_READ; RUN += MORE_RUN
+LIST += ["ファイルを一覧にして", "ディレクトリの中身は？", "何が置いてあるか見せて", "いま何のファイルがある？", "ファイルを全部見せて", "フォルダの一覧を出して"]
+
 def run_cmd(path): return ("node " if path.endswith(".js") else "python3 ") + path
 examples = []   # (messages, 「中身を書く」の追加例 or None)
-for _ in range(2600):
+for _ in range(4200):
     p = fname(TRAIN_WORDS); t = rnd.choice(TITLES)
     if p.endswith(".py") or p.endswith(".js") or p.endswith(".html") or p.endswith(".css"):
         ask = rnd.choice(CREATE).format(p=p, t=t)
@@ -453,7 +469,7 @@ code("""
 st0 = torch.load(f"{WORK}/pretrain.pt", map_location=DEVICE)
 model.load_state_dict(st0["model"]); del st0
 scaler = torch.amp.GradScaler(enabled=use_amp)
-SFT_EPOCHS = 1 if TEST else 3
+SFT_EPOCHS = 1 if TEST else 4
 SFT_LR = 3e-3 if TEST else 1.5e-4
 sft_opt = torch.optim.AdamW(model.parameters(), lr=SFT_LR, betas=(0.9, 0.95), weight_decay=0.0)
 BS = 4 if TEST else 16
@@ -508,10 +524,10 @@ print(f"手で作った問題: {ok}/{len(tests)} 合格\\n")
 
 # 自動の力試し。名前も言い方も、学習には出てこないものだけで作る
 ev = random.Random(99); EV = []
-for _ in range(16): p = ev.choice(EVAL_WORDS) + ev.choice(SUFFIX) + "." + ev.choice(EXTS); EV.append(("作る", ev.choice(E_CREATE).format(p=p, t=ev.choice(EVAL_TITLES)), "write_file"))
-for _ in range(12): p = ev.choice(EVAL_WORDS) + ev.choice(SUFFIX) + "." + ev.choice(["html", "js", "py"]); EV.append(("読む", ev.choice(E_READ).format(p=p), "read_file"))
+for _ in range(16): p = fname(EVAL_WORDS, ev); EV.append(("作る", ev.choice(E_CREATE).format(p=p, t=ev.choice(EVAL_TITLES)), "write_file"))
+for _ in range(12): p = fname(EVAL_WORDS, ev, ["html", "js", "py"]); EV.append(("読む", ev.choice(E_READ).format(p=p), "read_file"))
 for _ in range(6):  EV.append(("一覧", ev.choice(E_LIST), "list_dir"))
-for _ in range(8):  p = ev.choice(EVAL_WORDS) + "." + ev.choice(["js", "py"]); EV.append(("実行", ev.choice(E_RUN).format(p=p), "run_command"))
+for _ in range(8):  p = fname(EVAL_WORDS, ev, ["js", "py"]); EV.append(("実行", ev.choice(E_RUN).format(p=p), "run_command"))
 score = {}
 for kind, q, want in EV:
     good = judge(q, chat(q), want); r = score.setdefault(kind, [0, 0]); r[0] += good; r[1] += 1
